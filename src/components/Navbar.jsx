@@ -1,4 +1,6 @@
+
 import './Navbar.css'
+
 function Navbar({ onLogin, language, setLanguage }) {
   const hindi = language === 'hi'
 
@@ -9,12 +11,21 @@ function Navbar({ onLogin, language, setLanguage }) {
       </a>
 
       <div className="nav-links">
-        <a href="#home">{hindi ? 'होम' : 'Home'}</a>
-        <a href="#about">{hindi ? 'हमारे बारे में' : 'About Us'}</a>
+        <a href="#home">
+          {hindi ? 'होम' : 'Home'}
+        </a>
+
+        <a href="#about">
+          {hindi ? 'हमारे बारे में' : 'About Us'}
+        </a>
+
         <a href="#how-it-works">
           {hindi ? 'कैसे काम करता है' : 'How It Works'}
         </a>
-        <a href="#contact">{hindi ? 'संपर्क' : 'Contact'}</a>
+
+        <a href="#contact">
+          {hindi ? 'संपर्क' : 'Contact'}
+        </a>
       </div>
 
       <div className="navbar-actions">

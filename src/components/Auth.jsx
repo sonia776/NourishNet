@@ -1,174 +1,577 @@
-
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import {
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
   sendEmailVerification,
   sendPasswordResetEmail,
-  signOut
+  onAuthStateChanged,
+  signOut,
 } from "firebase/auth";
 
-import {
-  doc,
-  setDoc,
-  getDoc
-} from "firebase/firestore";
+import { doc, setDoc, getDoc } from "firebase/firestore";
 
 import { auth } from "./firebase.js";
 import { db } from "./firestore.js";
-import "./Auth.css";
 
-function Auth() {
+import DonorForm from "./DonorForm.jsx";
+import NGO from "./NGO.jsx";
+import Volunteer from "./Volunteer.jsx";
+import Profile from "./Profile.jsx";
+import ImpactDashboard from "./ImpactDashboard.jsx";
+import RouteMap from "./RouteMap.jsx";
+import NotificationBell from "./NotificationBell.jsx";
+import { setActiveUser, syncUserProfileToBackend } from "./donationStore.js";
+
+import "./Auth.css";
+import "./Dashboard.css";
+
+const LOCAL_PROFILES_KEY = "replate-user-profiles";
+const LOCAL_EMAIL_MAP_KEY = "replate-email-profiles";
+const ACTIVE_SESSION_KEY = "replate-active-session";
+
+// Normalize old role names
+const normalizeRole = (role) => {
+  if (!role) return "";
+
+  const normalized = role.trim().toLowerCase();
+
+  if (normalized === "donor") return "Donor";
+  if (normalized === "receiver" || normalized === "ngo") return "NGO";
+  if (normalized === "volunteer") return "Volunteer";
+
+  return "";
+};
+
+const API_BASE = (import.meta.env.VITE_AI_API_URL || "http://localhost:8000").replace(/\/$/, "");
+
+async function fetchBackendUserProfile(uid, email) {
+  try {
+    const res = await fetch(`${API_BASE}/api/users`);
+    if (!res.ok) return null;
+    const data = await res.json();
+    const users = Array.isArray(data?.users) ? data.users : [];
+    const emailLower = (email || "").trim().toLowerCase();
+    return (
+      users.find((u) => uid && u.uid === uid) ||
+      users.find((u) => emailLower && (u.email || "").trim().toLowerCase() === emailLower) ||
+      null
+    );
+  } catch {
+    return null;
+  }
+}
+
+function formatFirebaseAuthError(error, hindi) {
+  const code = error?.code || "";
+  if (code === "auth/email-already-in-use") {
+    return hindi
+      ? "यह ईमेल पहले से पंजीकृत है। कृपया लॉगिन करें।"
+      : "This email is already registered. Please sign in instead.";
+  }
+  if (code === "auth/invalid-email") {
+    return hindi ? "कृपया मान्य ईमेल पता दर्ज करें।" : "Please enter a valid email address.";
+  }
+  if (code === "auth/weak-password") {
+    return hindi
+      ? "पासवर्ड कम से कम 6 अक्षरों का होना चाहिए।"
+      : "Password must be at least 6 characters long.";
+  }
+  if (
+    code === "auth/invalid-credential" ||
+    code === "auth/wrong-password" ||
+    code === "auth/user-not-found"
+  ) {
+    return hindi
+      ? "ईमेल या पासवर्ड गलत है।"
+      : "Invalid email or password. Please check your credentials.";
+  }
+  if (code === "auth/too-many-requests") {
+    return hindi
+      ? "बहुत अधिक प्रयास हुए। कृपया कुछ समय बाद पुनः प्रयास करें।"
+      : "Too many attempts. Please wait a moment and try again.";
+  }
+  if (code === "auth/network-request-failed") {
+    return hindi
+      ? "नेटवर्क त्रुटि। कृपया अपना इंटरनेट कनेक्शन जाँचें।"
+      : "Network error. Please check your internet connection.";
+  }
+  return error?.message || (hindi ? "प्रमाणीकरण विफल रहा।" : "Authentication failed.");
+}
+
+function readStorageMap(key) {
+  try {
+    return JSON.parse(localStorage.getItem(key)) || {};
+  } catch {
+    return {};
+  }
+}
+
+function saveLocalProfile(profileData) {
+  if (!profileData) return;
+  try {
+    const uidMap = readStorageMap(LOCAL_PROFILES_KEY);
+    if (profileData.uid) {
+      uidMap[profileData.uid] = profileData;
+      localStorage.setItem(LOCAL_PROFILES_KEY, JSON.stringify(uidMap));
+    }
+
+    if (profileData.email) {
+      const emailMap = readStorageMap(LOCAL_EMAIL_MAP_KEY);
+      emailMap[profileData.email.trim().toLowerCase()] = profileData;
+      localStorage.setItem(LOCAL_EMAIL_MAP_KEY, JSON.stringify(emailMap));
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function getLocalProfile(uid, email) {
+  const uidMap = readStorageMap(LOCAL_PROFILES_KEY);
+  if (uid && uidMap[uid]) return uidMap[uid];
+
+  if (email) {
+    const emailMap = readStorageMap(LOCAL_EMAIL_MAP_KEY);
+    const key = email.trim().toLowerCase();
+    if (emailMap[key]) return emailMap[key];
+  }
+  return null;
+}
+
+function readActiveSession() {
+  try {
+    return JSON.parse(localStorage.getItem(ACTIVE_SESSION_KEY)) || null;
+  } catch {
+    return null;
+  }
+}
+
+function saveActiveSession(session) {
+  try {
+    if (session) {
+      localStorage.setItem(ACTIVE_SESSION_KEY, JSON.stringify(session));
+    } else {
+      localStorage.removeItem(ACTIVE_SESSION_KEY);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+const ROLE_CARDS = [
+  {
+    id: "Donor",
+    icon: "🍱",
+    titleEn: "Donor",
+    titleHi: "डोनर",
+    descEn: "Mess, caterer or host",
+    descHi: "मेस, कैटरर या आयोजक",
+  },
+  {
+    id: "NGO",
+    icon: "🏛️",
+    titleEn: "NGO",
+    titleHi: "एनजीओ",
+    descEn: "Receive & serve meals",
+    descHi: "भोजन प्राप्त व वितरण",
+  },
+  {
+    id: "Volunteer",
+    icon: "🚴",
+    titleEn: "Volunteer",
+    titleHi: "स्वयंसेवक",
+    descEn: "Pickup & OTP handover",
+    descHi: "पिकअप व OTP डिलीवरी",
+  },
+];
+
+function Auth({ language = "en", onBackHome }) {
+  const hindi = language === "hi";
+  const t = (en, hi) => (hindi ? hi : en);
+
   const [page, setPage] = useState("login");
   const [role, setRole] = useState("Donor");
+
+  // Common fields
   const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [city, setCity] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+
+  // Donor fields
+  const [donorOrgName, setDonorOrgName] = useState("");
+  const [donorType, setDonorType] = useState("College Mess / Hostel");
+  const [pickupAddress, setPickupAddress] = useState("");
+
+  // NGO fields
+  const [ngoName, setNgoName] = useState("");
+  const [ngoRegId, setNgoRegId] = useState("");
+  const [ngoCapacity, setNgoCapacity] = useState("");
+  const [ngoDietary, setNgoDietary] = useState("Vegetarian Only");
+  const [ngoAddress, setNgoAddress] = useState("");
+
+  // Volunteer fields
+  const [volunteerZone, setVolunteerZone] = useState("");
+  const [volunteerVehicle, setVolunteerVehicle] = useState("Two-Wheeler");
+  const [volunteerAvailability, setVolunteerAvailability] = useState("Flexible / Anytime");
+
   const [message, setMessage] = useState("");
+  const [isError, setIsError] = useState(false);
+  const [needsVerification, setNeedsVerification] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [checkingAuth, setCheckingAuth] = useState(true);
+
   const [user, setUser] = useState(null);
   const [userRole, setUserRole] = useState("");
+  const [profile, setProfile] = useState(null);
+  const [view, setView] = useState("dashboard");
 
-  // SIGN UP
+  const showFeedback = (text, errorFlag = false, resendFlag = false) => {
+    setMessage(text);
+    setIsError(errorFlag);
+    setNeedsVerification(resendFlag);
+  };
+
+  const resetSignupFields = () => {
+    setName("");
+    setPhone("");
+    setCity("");
+    setPassword("");
+    setConfirmPassword("");
+    setDonorOrgName("");
+    setDonorType("College Mess / Hostel");
+    setPickupAddress("");
+    setNgoName("");
+    setNgoRegId("");
+    setNgoCapacity("");
+    setNgoDietary("Vegetarian Only");
+    setNgoAddress("");
+    setVolunteerZone("");
+    setVolunteerVehicle("Two-Wheeler");
+    setVolunteerAvailability("Flexible / Anytime");
+  };
+
+  const buildRoleDetails = (selectedRole) => {
+    if (selectedRole === "Donor") {
+      return {
+        organizationName: donorOrgName.trim() || name.trim() || "RE:PLATE Donor Partner",
+        donorCategory: donorType,
+        pickupAddress: pickupAddress.trim() || city.trim() || "Campus / Event Kitchen",
+      };
+    }
+
+    if (selectedRole === "NGO") {
+      return {
+        ngoName: ngoName.trim() || name.trim() || "RE:PLATE NGO Partner",
+        registrationId: ngoRegId.trim() || "PENDING-VERIFICATION",
+        dailyCapacity: Number(ngoCapacity) > 0 ? Number(ngoCapacity) : 100,
+        dietaryPreference: ngoDietary,
+        ngoAddress: ngoAddress.trim() || city.trim() || "Distribution Center",
+      };
+    }
+
+    return {
+      serviceZone: volunteerZone.trim() || city.trim() || "City Rescue Zone",
+      vehicleType: volunteerVehicle,
+      availability: volunteerAvailability,
+    };
+  };
+
+  const openDashboardWithProfile = (userObj, profileData) => {
+    const correctedRole = normalizeRole(profileData?.role);
+    if (!correctedRole) return false;
+
+    const cleanProfile = {
+      ...profileData,
+      role: correctedRole,
+    };
+
+    saveLocalProfile(cleanProfile);
+    saveActiveSession({ user: userObj, profile: cleanProfile });
+    setActiveUser(cleanProfile);
+    syncUserProfileToBackend(cleanProfile);
+    setProfile(cleanProfile);
+    setUserRole(correctedRole);
+    setUser(userObj);
+    setView("dashboard");
+    showFeedback("", false);
+    return true;
+  };
+
+  const tryFirestoreRead = async (uid) => {
+    try {
+      const snapshot = await getDoc(doc(db, "users", uid));
+      if (snapshot.exists()) {
+        return snapshot.data();
+      }
+    } catch {
+      // Non-blocking fallback when Firestore rules deny access
+    }
+    return null;
+  };
+
+  const tryFirestoreWrite = async (uid, data) => {
+    try {
+      await setDoc(doc(db, "users", uid), data, { merge: true });
+    } catch {
+      // Non-blocking fallback when Firestore rules deny access
+    }
+  };
+
+  // RESTORE VERIFIED FIREBASE SESSION ON MOUNT
+  useEffect(() => {
+    let active = true;
+
+    const savedSession = readActiveSession();
+    const isMockSession =
+      !savedSession?.user?.uid ||
+      savedSession.user.uid.startsWith("local-") ||
+      savedSession.user.uid.startsWith("session-") ||
+      !savedSession.user.emailVerified;
+
+    if (isMockSession && savedSession) {
+      saveActiveSession(null);
+    }
+
+    const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
+      if (!active) return;
+
+      if (!currentUser || !currentUser.emailVerified) {
+        saveActiveSession(null);
+        setActiveUser(null);
+        setUser(null);
+        setUserRole("");
+        setProfile(null);
+        setCheckingAuth(false);
+        return;
+      }
+
+      const firestoreData = await tryFirestoreRead(currentUser.uid);
+      if (!active) return;
+
+      const localData = getLocalProfile(currentUser.uid, currentUser.email);
+      const backendData = (!firestoreData && !localData)
+        ? await fetchBackendUserProfile(currentUser.uid, currentUser.email)
+        : null;
+      if (!active) return;
+
+      const userData = firestoreData || localData || backendData;
+
+      if (userData && normalizeRole(userData.role)) {
+        openDashboardWithProfile(
+          {
+            uid: currentUser.uid,
+            email: currentUser.email,
+            displayName: currentUser.displayName,
+            emailVerified: currentUser.emailVerified,
+          },
+          {
+            ...userData,
+            uid: currentUser.uid,
+            email: currentUser.email,
+          }
+        );
+      }
+
+      setCheckingAuth(false);
+    });
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
+
+  // SIGNUP WITH STRICT VALIDATION + FIREBASE EMAIL VERIFICATION
   const handleSignup = async (e) => {
     e.preventDefault();
-    setMessage("");
+    showFeedback("", false);
 
-    if (password !== confirmPassword) {
-      setMessage("Passwords do not match.");
+    const selectedRole = normalizeRole(role);
+    const trimmedEmail = email.trim();
+    const phoneDigits = phone.replace(/\D/g, "");
+
+    if (name.trim().length < 2) {
+      showFeedback(
+        t("Please enter your full name (at least 2 characters).", "कृपया अपना पूरा नाम दर्ज करें।"),
+        true
+      );
+      return;
+    }
+
+    if (!phoneDigits || phoneDigits.length < 10 || phoneDigits.length > 15) {
+      showFeedback(
+        t("Please enter a valid 10-digit mobile number.", "कृपया मान्य 10 अंकों का मोबाइल नंबर दर्ज करें।"),
+        true
+      );
+      return;
+    }
+
+    if (selectedRole === "Donor" && !pickupAddress.trim()) {
+      showFeedback(
+        t("Please enter your default pickup address.", "कृपया अपना डिफ़ॉल्ट पिकअप पता दर्ज करें।"),
+        true
+      );
+      return;
+    }
+
+    if (selectedRole === "NGO" && (!ngoName.trim() || !ngoAddress.trim())) {
+      showFeedback(
+        t("Please enter both NGO Name and NGO Center Address.", "कृपया एनजीओ का नाम और पूरा पता दर्ज करें।"),
+        true
+      );
+      return;
+    }
+
+    if (selectedRole === "Volunteer" && !volunteerZone.trim()) {
+      showFeedback(
+        t("Please enter your preferred pickup area / zone.", "कृपया अपना पसंदीदा पिकअप क्षेत्र दर्ज करें।"),
+        true
+      );
+      return;
+    }
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      showFeedback(t("Please enter a valid email address.", "कृपया अपना मान्य ईमेल दर्ज करें।"), true);
       return;
     }
 
     if (password.length < 6) {
-      setMessage("Password must contain at least 6 characters.");
+      showFeedback(
+        t("Password must contain at least 6 characters.", "पासवर्ड कम से कम 6 अक्षरों का होना चाहिए।"),
+        true
+      );
       return;
     }
 
-    if (!name.trim()) {
-      setMessage("Please enter your full name.");
+    if (password !== confirmPassword) {
+      showFeedback(t("Passwords do not match.", "पासवर्ड मेल नहीं खा रहे हैं।"), true);
       return;
     }
+
+    const displayName =
+      name.trim() ||
+      donorOrgName.trim() ||
+      ngoName.trim() ||
+      trimmedEmail.split("@")[0];
+
+    const roleDetails = buildRoleDetails(selectedRole);
 
     try {
       setLoading(true);
-
-      const result = await createUserWithEmailAndPassword(
-        auth,
-        email.trim(),
-        password
-      );
-
-      // Save profile in Firestore
-      await setDoc(doc(db, "users", result.user.uid), {
+      const result = await createUserWithEmailAndPassword(auth, trimmedEmail, password);
+      const profileDoc = {
         uid: result.user.uid,
-        name: name.trim(),
-        email: result.user.email,
-        role: role,
-        emailVerified: false,
-        createdAt: new Date().toISOString()
-      });
+        name: displayName,
+        email: result.user.email || trimmedEmail,
+        phone: phone.trim(),
+        city: city.trim(),
+        role: selectedRole,
+        roleDetails,
+        createdAt: new Date().toISOString(),
+      };
 
-      // Send verification email
       await sendEmailVerification(result.user);
-
+      await tryFirestoreWrite(result.user.uid, profileDoc);
+      saveLocalProfile(profileDoc);
+      await syncUserProfileToBackend(profileDoc);
       await signOut(auth);
+      saveActiveSession(null);
 
-      setMessage(
-        "Account created! Please check your email and click the verification link before logging in."
-      );
-
-      setPage("login");
-      setName("");
-      setPassword("");
+      resetSignupFields();
       setConfirmPassword("");
-
+      setPage("login");
+      showFeedback(
+        t(
+          `Account created! Verification link sent to ${trimmedEmail}. Please verify your email (check Inbox/Spam) before signing in.`,
+          `खाता बन गया! ${trimmedEmail} पर सत्यापन लिंक भेजा गया है। लॉगिन करने से पहले कृपया अपना ईमेल सत्यापित करें।`
+        ),
+        false
+      );
     } catch (error) {
-      // A Firebase Auth account may already exist
-      // even if saving its Firestore profile failed.
-      if (auth.currentUser) {
-        await signOut(auth);
-      }
-
-      if (error.code === "auth/email-already-in-use") {
-        setMessage(
-          "This email already has an account. Please login or resend the verification email."
-        );
-      } else {
-        setMessage(error.message);
-      }
+      showFeedback(formatFirebaseAuthError(error, hindi), true);
     } finally {
       setLoading(false);
     }
   };
 
-  // LOGIN
+  // STRICT LOGIN WITH FIREBASE AUTH, EMAIL VERIFICATION & ROLE CHECK
   const handleLogin = async (e) => {
     e.preventDefault();
-    setMessage("");
+    showFeedback("", false);
+
+    const selectedRole = normalizeRole(role);
+    const trimmedEmail = email.trim();
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail) || !password) {
+      showFeedback(
+        t("Please enter a valid email and password.", "कृपया मान्य ईमेल और पासवर्ड दर्ज करें।"),
+        true
+      );
+      return;
+    }
 
     try {
       setLoading(true);
-
-      const result = await signInWithEmailAndPassword(
-        auth,
-        email.trim(),
-        password
-      );
-
-      await result.user.reload();
+      const result = await signInWithEmailAndPassword(auth, trimmedEmail, password);
 
       if (!result.user.emailVerified) {
         await signOut(auth);
-        setMessage(
-          "Please verify your email before logging in. Use Resend Verification Email if needed."
+        showFeedback(
+          t(
+            "Your email is not verified yet. Please open the verification link in your email inbox (or Spam), then sign in again.",
+            "आपका ईमेल अभी सत्यापित नहीं है। कृपया ईमेल इनबॉक्स/स्पैम में आए लिंक से सत्यापित करें और फिर लॉगिन करें।"
+          ),
+          true,
+          true
         );
         return;
       }
 
-      const userRef = doc(db, "users", result.user.uid);
-      const userSnapshot = await getDoc(userRef);
+      const firestoreData = await tryFirestoreRead(result.user.uid);
+      const localData = getLocalProfile(result.user.uid, result.user.email);
+      const backendData = (!firestoreData && !localData)
+        ? await fetchBackendUserProfile(result.user.uid, result.user.email)
+        : null;
+      const existingData = firestoreData || localData || backendData;
 
-      let userData;
-
-      if (userSnapshot.exists()) {
-        userData = userSnapshot.data();
-
-        // Update verification status
-        await setDoc(
-          userRef,
-          { emailVerified: true },
-          { merge: true }
-        );
-      } else {
-        // Recover a missing profile for an existing account
-        userData = {
-          uid: result.user.uid,
-          name: result.user.email.split("@")[0],
-          email: result.user.email,
-          role: role,
-          emailVerified: true,
-          createdAt: new Date().toISOString()
-        };
-
-        await setDoc(userRef, userData);
-      }
-
-      setUserRole(userData.role);
-      setUser(result.user);
-      setMessage("Login successful!");
-
-    } catch (error) {
-      if (auth.currentUser) {
+      const registeredRole = normalizeRole(existingData?.role);
+      if (registeredRole && registeredRole !== selectedRole) {
         await signOut(auth);
+        showFeedback(
+          t(
+            `This email is registered as ${registeredRole}. Please select the ${registeredRole} role card above to sign in.`,
+            `यह ईमेल ${registeredRole} के रूप में पंजीकृत है। कृपया ऊपर ${registeredRole} कार्ड चुनकर लॉगिन करें।`
+          ),
+          true
+        );
+        return;
       }
 
-      setMessage(
-        error.code === "permission-denied"
-          ? "Database permission denied. Please check Firestore Rules."
-          : error.message
-      );
+      const userObj = {
+        uid: result.user.uid,
+        email: result.user.email,
+        displayName: result.user.displayName,
+        emailVerified: result.user.emailVerified,
+      };
+
+      const finalProfile = {
+        ...(existingData || {}),
+        uid: userObj.uid,
+        name: existingData?.name || userObj.displayName || trimmedEmail.split("@")[0],
+        email: trimmedEmail,
+        role: registeredRole || selectedRole,
+        roleDetails: existingData?.roleDetails || buildRoleDetails(selectedRole),
+        createdAt: existingData?.createdAt || new Date().toISOString(),
+      };
+
+      await tryFirestoreWrite(userObj.uid, finalProfile);
+      openDashboardWithProfile(userObj, finalProfile);
+    } catch (error) {
+      showFeedback(formatFirebaseAuthError(error, hindi), true);
     } finally {
       setLoading(false);
     }
@@ -176,48 +579,36 @@ function Auth() {
 
   // RESEND VERIFICATION EMAIL
   const handleResendVerification = async () => {
-    setMessage("");
-
-    if (!email.trim() || !password) {
-      setMessage(
-        "Enter your email and password first."
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !password) {
+      showFeedback(
+        t("Enter your email and password above, then click Resend.", "ऊपर अपना ईमेल व पासवर्ड दर्ज करके पुनः भेजें पर क्लिक करें।"),
+        true
       );
       return;
     }
 
     try {
       setLoading(true);
-
-      const result = await signInWithEmailAndPassword(
-        auth,
-        email.trim(),
-        password
-      );
-
-      await result.user.reload();
-
+      const result = await signInWithEmailAndPassword(auth, trimmedEmail, password);
       if (result.user.emailVerified) {
-        await signOut(auth);
-        setMessage(
-          "Your email is already verified. Please login."
+        showFeedback(
+          t("Email is already verified! Click Sign In below.", "ईमेल पहले से सत्यापित है! अब नीचे लॉगिन पर क्लिक करें।"),
+          false
         );
-        return;
+      } else {
+        await sendEmailVerification(result.user);
+        showFeedback(
+          t(
+            `New verification email sent to ${trimmedEmail}. Please check Inbox/Spam.`,
+            `${trimmedEmail} पर नया सत्यापन ईमेल भेज दिया गया है। कृपया इनबॉक्स/स्पैम जाँचें।`
+          ),
+          false
+        );
       }
-
-      await sendEmailVerification(result.user);
-
       await signOut(auth);
-
-      setMessage(
-        "Verification email sent! Check your inbox and spam folder."
-      );
-
     } catch (error) {
-      setMessage(
-        error.code === "auth/too-many-requests"
-          ? "Too many attempts. Please wait before trying again."
-          : error.message
-      );
+      showFeedback(formatFirebaseAuthError(error, hindi), true);
     } finally {
       setLoading(false);
     }
@@ -225,191 +616,654 @@ function Auth() {
 
   // FORGOT PASSWORD
   const handleReset = async () => {
-    setMessage("");
+    showFeedback("", false);
 
     if (!email.trim()) {
-      setMessage("Please enter your email address first.");
+      showFeedback(t("Please enter your email address first.", "कृपया पहले अपना ईमेल दर्ज करें।"), true);
       return;
     }
 
     try {
       setLoading(true);
-
       await sendPasswordResetEmail(auth, email.trim());
-
-      setMessage(
-        "Password reset link sent to your email."
+      showFeedback(
+        t("Password reset link sent to your email.", "पासवर्ड रीसेट लिंक आपके ईमेल पर भेज दिया गया है।"),
+        false
       );
-
     } catch (error) {
-      setMessage(error.message);
+      showFeedback(error.message, true);
     } finally {
       setLoading(false);
     }
   };
 
-  // LOGOUT
+  // LOGOUT -> AUTOMATICALLY RETURNS TO HOME PAGE
   const handleLogout = async () => {
     try {
-      await signOut(auth);
-
+      saveActiveSession(null);
+      setActiveUser(null);
+      if (auth.currentUser) {
+        await signOut(auth);
+      }
+    } catch {
+      // Ignore signOut errors during fallback session cleanup
+    } finally {
       setUser(null);
       setUserRole("");
+      setProfile(null);
+      setView("dashboard");
       setPassword("");
-      setMessage("You have logged out successfully.");
-
-    } catch (error) {
-      setMessage(error.message);
+      setConfirmPassword("");
+      if (onBackHome) {
+        onBackHome();
+      }
     }
   };
 
-  // DASHBOARD
-  if (user) {
+  // WAIT FOR AUTH TO BE CHECKED
+  if (checkingAuth) {
     return (
-      <div className="auth-dashboard">
-        <h1>Welcome to RE:PLATE!</h1>
-
-        <h2>
-          Hello, {user.displayName || user.email}
-        </h2>
-
-        <p>Your email has been verified.</p>
-
-        <h3>Account Type: {userRole}</h3>
-
-        <p>
-          Welcome to the {userRole} community!
-        </p>
-
-        <button onClick={handleLogout}>
-          Logout
-        </button>
+      <div className="auth-checking">
+        <div className="auth-checking-card">
+          <span className="auth-checking-icon">🌿</span>
+          <p>{t("Loading RE:PLATE account...", "RE:PLATE खाता लोड हो रहा है...")}</p>
+        </div>
       </div>
     );
   }
 
-  // LOGIN AND SIGNUP PAGE
+  // ROLE-BASED DASHBOARD (NO BACK TO HOME BUTTON — LOGOUT RETURNS TO HOME)
+  if (user && userRole) {
+    const headerTitle =
+      profile?.roleDetails?.ngoName ||
+      profile?.roleDetails?.organizationName ||
+      profile?.name ||
+      user.displayName ||
+      user.email;
+
+    return (
+      <div className="auth-dashboard">
+        <nav className="dash-nav">
+          <span className="dash-brand">🌿 RE:PLATE · {userRole}</span>
+
+          <div className="dash-nav-actions">
+            <button
+              type="button"
+              className={view === "dashboard" ? "active" : ""}
+              onClick={() => setView("dashboard")}
+            >
+              {t("Dashboard", "डैशबोर्ड")}
+            </button>
+
+            {userRole === "Volunteer" && (
+              <button
+                type="button"
+                className={view === "route-map" ? "active" : ""}
+                onClick={() => setView("route-map")}
+              >
+                🗺️ {t("Route Map", "रूट मैप")}
+              </button>
+            )}
+
+            {userRole !== "Volunteer" && (
+              <button
+                type="button"
+                className={view === "impact" ? "active" : ""}
+                onClick={() => setView("impact")}
+              >
+                📊 {t("Impact", "प्रभाव")}
+              </button>
+            )}
+
+            <button
+              type="button"
+              className={view === "profile" ? "active" : ""}
+              onClick={() => setView("profile")}
+            >
+              👤 {t("My Profile", "प्रोफ़ाइल")}
+            </button>
+
+            <NotificationBell
+              role={userRole}
+              language={language}
+            />
+
+            <button
+              type="button"
+              className="dash-logout-btn"
+              onClick={handleLogout}
+            >
+              {t("Logout", "लॉगआउट")}
+            </button>
+          </div>
+        </nav>
+
+        {view === "dashboard" && (
+          <div className="dash-view">
+            <header className="dash-header">
+              <div className="dash-greeting">
+                <span className="dash-role-pill">
+                  {userRole === "Donor" && `🍱 ${t("Donor Portal", "डोनर पोर्टल")}`}
+                  {userRole === "NGO" && `🏛️ ${t("NGO Partner Portal", "एनजीओ पार्टनर पोर्टल")}`}
+                  {userRole === "Volunteer" && `🚴 ${t("Volunteer Rescue Portal", "स्वयंसेवक पोर्टल")}`}
+                </span>
+                <h1>{t("Welcome to RE:PLATE!", "RE:PLATE में आपका स्वागत है!")}</h1>
+                <h2>
+                  {t("Hello,", "नमस्ते,")} {headerTitle}
+                </h2>
+                <p>
+                  {userRole === "Donor" &&
+                    t(
+                      "List surplus food with AI quantity preview, safety countdown, and OTP-verified handovers.",
+                      "अतिरिक्त भोजन साझा करें और सुरक्षित समय व OTP के साथ डिलीवरी ट्रैक करें।"
+                    )}
+                  {userRole === "NGO" &&
+                    t(
+                      "Review urgency-ranked donations nearby, manage capacity, and verify deliveries with OTP.",
+                      "आस-पास उपलब्ध भोजन की प्राथमिकता देखें, क्षमता प्रबंधित करें और डिलीवरी सत्यापित करें।"
+                    )}
+                  {userRole === "Volunteer" &&
+                    t(
+                      "Accept nearby food rescues, follow priority routes, and complete OTP + photo handovers.",
+                      "नजदीकी पिकअप स्वीकार करें, मार्ग देखें और OTP व फोटो के साथ डिलीवरी पूरी करें।"
+                    )}
+                </p>
+              </div>
+            </header>
+
+            {userRole === "Donor" && <DonorForm language={language} profile={profile} />}
+            {userRole === "NGO" && <NGO language={language} profile={profile} />}
+            {userRole === "Volunteer" && <Volunteer language={language} profile={profile} />}
+          </div>
+        )}
+
+        {userRole === "Volunteer" && view === "route-map" && (
+          <div className="dash-view">
+            <RouteMap language={language} profile={profile} />
+          </div>
+        )}
+
+        {userRole !== "Volunteer" && view === "impact" && (
+          <div className="dash-view">
+            <ImpactDashboard language={language} profile={profile} />
+          </div>
+        )}
+
+        {view === "profile" && (
+          <Profile
+            user={user}
+            profile={profile}
+            role={userRole}
+            language={language}
+            onLogout={handleLogout}
+          />
+        )}
+      </div>
+    );
+  }
+
+  // FULL-SCREEN LOGIN AND SIGNUP SCREEN
   return (
     <div className="auth-page">
+      {/* LEFT BRAND & IMPACT PANEL */}
+      <aside className="auth-left">
+        <div className="auth-left-inner">
+          <div className="auth-brand-pill">
+            <span>🌿</span>
+            <strong>RE:PLATE</strong>
+            <span className="auth-pill-tag">{t("Smart Food Rescue", "स्मार्ट फूड रेस्क्यू")}</span>
+          </div>
 
-      <div className="auth-left">
-        <h1>🌿 RE:PLATE</h1>
+          <h2>
+            {t(
+              "Turn surplus meals into timely hope.",
+              "अतिरिक्त भोजन को समय पर उम्मीद में बदलें।"
+            )}
+          </h2>
 
-        <h2>Share Food, Spread Happiness!</h2>
-
-        <p>
-          Join our community and help reduce food waste.
-          Together we can make a difference.
-        </p>
-
-        <div className="auth-benefits">
-          <h3>❤️ Reduce Food Waste</h3>
-          <p>Share extra food with people in need.</p>
-
-          <h3>🤝 Support Communities</h3>
-          <p>Connect donors, volunteers and receivers.</p>
-
-          <h3>🌍 Make a Difference</h3>
-          <p>Help create a better and kinder world.</p>
-        </div>
-      </div>
-
-      <div className="auth-right">
-        <div className="auth-card">
-
-          <h1>
-            {page === "login"
-              ? "Welcome Back!"
-              : "Create Account"}
-          </h1>
-
-          <p>
-            {page === "login"
-              ? "Sign in to your RE:PLATE account"
-              : "Join the RE:PLATE community"}
+          <p className="auth-left-lead">
+            {t(
+              "Every plate of surplus food reaches a hungry person before it stops being safe to eat.",
+              "अतिरिक्त भोजन की हर थाली सुरक्षित समय समाप्त होने से पहले जरूरतमंद व्यक्ति तक पहुँचे।"
+            )}
           </p>
 
-          <div className="role-options">
-            {["Donor", "Volunteer", "Receiver"].map((item) => (
+          <div className="auth-benefits">
+            <div className="auth-benefit-card">
+              <span className="auth-benefit-icon">📸</span>
+              <div>
+                <h3>{t("AI Food Scan & Safety Timer", "AI फूड स्कैन व सेफ्टी टाइमर")}</h3>
+                <p>
+                  {t(
+                    "Estimate portions fast and prioritize food by safe pickup window.",
+                    "मात्रा का अनुमान लगाएँ और सुरक्षित समय के अनुसार प्राथमिकता तय करें।"
+                  )}
+                </p>
+              </div>
+            </div>
+
+            <div className="auth-benefit-card">
+              <span className="auth-benefit-icon">🏛️</span>
+              <div>
+                <h3>{t("Verified NGO Matching", "सत्यापित एनजीओ मिलान")}</h3>
+                <p>
+                  {t(
+                    "Match donations by distance, capacity, and dietary preference.",
+                    "दूरी, क्षमता और आहार प्राथमिकता के आधार पर सही एनजीओ जोड़ें।"
+                  )}
+                </p>
+              </div>
+            </div>
+
+            <div className="auth-benefit-card">
+              <span className="auth-benefit-icon">🔐</span>
+              <div>
+                <h3>{t("OTP & Photo Handover Proof", "OTP व फोटो हैंडओवर प्रमाण")}</h3>
+                <p>
+                  {t(
+                    "Volunteers confirm every pickup and delivery securely.",
+                    "स्वयंसेवक हर पिकअप और डिलीवरी को सुरक्षित रूप से सत्यापित करते हैं।"
+                  )}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="auth-left-footer">
+            <span>♻️ 1,000+ {t("Meals Pilot Goal", "भोजन पायलट लक्ष्य")}</span>
+            <span>•</span>
+            <span>⏱️ &lt; 60 min {t("Rescue Target", "पिकअप लक्ष्य")}</span>
+          </div>
+        </div>
+      </aside>
+
+      {/* RIGHT FORM PANEL */}
+      <main className="auth-right">
+        {onBackHome && (
+          <div className="auth-right-topbar">
+            <button
+              type="button"
+              className="auth-back-home-btn"
+              onClick={onBackHome}
+            >
+              {t("← Back to Home", "← होम पर वापस जाएँ")}
+            </button>
+          </div>
+        )}
+
+        <div className={`auth-card ${page === "signup" ? "is-signup" : ""}`}>
+          <div className="auth-mode-tabs" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={page === "login"}
+              className={page === "login" ? "active" : ""}
+              onClick={() => {
+                setPage("login");
+                showFeedback("", false);
+              }}
+            >
+              {t("Sign In", "लॉगिन")}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={page === "signup"}
+              className={page === "signup" ? "active" : ""}
+              onClick={() => {
+                setPage("signup");
+                showFeedback("", false);
+              }}
+            >
+              {t("Create Account", "नया खाता बनाएँ")}
+            </button>
+          </div>
+
+          <div className="auth-card-header">
+            <h1>
+              {page === "login"
+                ? t(`Sign In as ${role}`, `${role} के रूप में लॉगिन करें`)
+                : t(`Join as ${role}`, `${role} के रूप में जुड़ें`)}
+            </h1>
+            <p>
+              {page === "login"
+                ? t(
+                    "Select Donor, NGO, or Volunteer and enter your email and password.",
+                    "डोनर, एनजीओ या स्वयंसेवक चुनें और अपना ईमेल व पासवर्ड दर्ज करें।"
+                  )
+                : t(
+                    "Select your role and enter your details to open your dashboard.",
+                    "अपनी भूमिका चुनें और डैशबोर्ड खोलने के लिए विवरण भरें।"
+                  )}
+            </p>
+          </div>
+
+          {/* 3 ROLE CARDS SHOWN IN BOTH LOGIN AND SIGN UP */}
+          <div className="role-cards">
+            {ROLE_CARDS.map((item) => (
               <button
-                key={item}
+                key={item.id}
                 type="button"
-                className={
-                  role === item ? "role active" : "role"
-                }
-                onClick={() => setRole(item)}
+                className={role === item.id ? "role-card active" : "role-card"}
+                onClick={() => {
+                  setRole(item.id);
+                  showFeedback("", false);
+                }}
               >
-                {item}
+                <span className="role-card-icon">{item.icon}</span>
+                <strong>{hindi ? item.titleHi : item.titleEn}</strong>
+                <small>{hindi ? item.descHi : item.descEn}</small>
               </button>
             ))}
           </div>
 
-          <form
-            onSubmit={
-              page === "login"
-                ? handleLogin
-                : handleSignup
-            }
-          >
-
+          <form className="auth-form" onSubmit={page === "login" ? handleLogin : handleSignup}>
             {page === "signup" && (
-              <input
-                type="text"
-                placeholder="Full Name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                required
-              />
+              <>
+                <div className="auth-field-grid">
+                  <div className="auth-field">
+                    <label htmlFor="auth-name">
+                      {role === "NGO"
+                        ? t("Coordinator Full Name", "समन्वयक का पूरा नाम")
+                        : t("Full Name", "पूरा नाम")}{" "}
+                      <span>*</span>
+                    </label>
+                    <input
+                      id="auth-name"
+                      type="text"
+                      placeholder={t("e.g. Aarav Sharma", "जैसे: आरव शर्मा")}
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      required
+                    />
+                  </div>
+
+                  <div className="auth-field">
+                    <label htmlFor="auth-phone">
+                      {t("Phone Number", "फ़ोन नंबर")} <span>*</span>
+                    </label>
+                    <input
+                      id="auth-phone"
+                      type="tel"
+                      placeholder={t("10-digit mobile number", "10 अंकों का मोबाइल नंबर")}
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                      required
+                    />
+                  </div>
+                </div>
+
+                {/* DONOR SPECIFIC FIELDS */}
+                {role === "Donor" && (
+                  <div className="auth-role-section">
+                    <div className="auth-role-section-title">
+                      🍱 {t("Donor Details", "डोनर विवरण")}
+                    </div>
+
+                    <div className="auth-field">
+                      <label htmlFor="donor-type">
+                        {t("Donor Category", "डोनर श्रेणी")}
+                      </label>
+                      <select
+                        id="donor-type"
+                        value={donorType}
+                        onChange={(e) => setDonorType(e.target.value)}
+                      >
+                        <option value="College Mess / Hostel">{t("College Mess / Hostel", "कॉलेज मेस / हॉस्टल")}</option>
+                        <option value="Restaurant / Cafe">{t("Restaurant / Cafe", "रेस्टोरेंट / कैफ़े")}</option>
+                        <option value="Event / Wedding Caterer">{t("Event / Wedding Caterer", "इवेंट / वेडिंग कैटरर")}</option>
+                        <option value="Individual / Home">{t("Individual / Home", "व्यक्तिगत / घर")}</option>
+                      </select>
+                    </div>
+
+                    <div className="auth-field">
+                      <label htmlFor="donor-org">
+                        {t("Organization / Mess / Venue Name", "संस्था / मेस / स्थान का नाम")}
+                      </label>
+                      <input
+                        id="donor-org"
+                        type="text"
+                        placeholder={t("e.g. Hostel Mess A / Royal Caterers", "जैसे: हॉस्टल मेस A")}
+                        value={donorOrgName}
+                        onChange={(e) => setDonorOrgName(e.target.value)}
+                      />
+                    </div>
+
+                    <div className="auth-field">
+                      <label htmlFor="donor-address">
+                        {t("Default Pickup Address", "डिफ़ॉल्ट पिकअप पता")} <span>*</span>
+                      </label>
+                      <input
+                        id="donor-address"
+                        type="text"
+                        placeholder={t("Building, street, landmark", "भवन, गली, लैंडमार्क")}
+                        value={pickupAddress}
+                        onChange={(e) => setPickupAddress(e.target.value)}
+                        required
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {/* NGO SPECIFIC FIELDS */}
+                {role === "NGO" && (
+                  <div className="auth-role-section">
+                    <div className="auth-role-section-title">
+                      🏛️ {t("NGO Details", "एनजीओ विवरण")}
+                    </div>
+
+                    <div className="auth-field-grid">
+                      <div className="auth-field">
+                        <label htmlFor="ngo-name">
+                          {t("NGO / Trust Name", "एनजीओ / ट्रस्ट का नाम")} <span>*</span>
+                        </label>
+                        <input
+                          id="ngo-name"
+                          type="text"
+                          placeholder={t("e.g. Annapurna Seva Trust", "जैसे: अन्नपूर्णा सेवा ट्रस्ट")}
+                          value={ngoName}
+                          onChange={(e) => setNgoName(e.target.value)}
+                          required
+                        />
+                      </div>
+
+                      <div className="auth-field">
+                        <label htmlFor="ngo-reg">
+                          {t("Registration / Darpan ID", "पंजीकरण / दर्पण आईडी")}
+                        </label>
+                        <input
+                          id="ngo-reg"
+                          type="text"
+                          placeholder={t("e.g. DL/2023/0123456", "जैसे: DL/2023/0123456")}
+                          value={ngoRegId}
+                          onChange={(e) => setNgoRegId(e.target.value)}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="auth-field-grid">
+                      <div className="auth-field">
+                        <label htmlFor="ngo-capacity">
+                          {t("Daily Capacity (meals)", "दैनिक क्षमता (थालियाँ)")}
+                        </label>
+                        <input
+                          id="ngo-capacity"
+                          type="number"
+                          min="1"
+                          placeholder={t("e.g. 150", "जैसे: 150")}
+                          value={ngoCapacity}
+                          onChange={(e) => setNgoCapacity(e.target.value)}
+                        />
+                      </div>
+
+                      <div className="auth-field">
+                        <label htmlFor="ngo-dietary">
+                          {t("Dietary Preference", "आहार प्राथमिकता")}
+                        </label>
+                        <select
+                          id="ngo-dietary"
+                          value={ngoDietary}
+                          onChange={(e) => setNgoDietary(e.target.value)}
+                        >
+                          <option value="Vegetarian Only">{t("Vegetarian Only", "केवल शाकाहारी")}</option>
+                          <option value="Both Veg & Non-Veg">{t("Both Veg & Non-Veg", "शाकाहारी और मांसाहारी दोनों")}</option>
+                          <option value="Jain + Vegetarian">{t("Jain + Vegetarian", "जैन + शाकाहारी")}</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="auth-field">
+                      <label htmlFor="ngo-address">
+                        {t("NGO Center Address", "एनजीओ केंद्र का पता")} <span>*</span>
+                      </label>
+                      <input
+                        id="ngo-address"
+                        type="text"
+                        placeholder={t("Full distribution center address", "केंद्र का पूरा पता")}
+                        value={ngoAddress}
+                        onChange={(e) => setNgoAddress(e.target.value)}
+                        required
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {/* VOLUNTEER SPECIFIC FIELDS */}
+                {role === "Volunteer" && (
+                  <div className="auth-role-section">
+                    <div className="auth-role-section-title">
+                      🚴 {t("Volunteer Details", "स्वयंसेवक विवरण")}
+                    </div>
+
+                    <div className="auth-field">
+                      <label htmlFor="vol-zone">
+                        {t("Preferred Pickup Area / Zone", "पसंदीदा पिकअप क्षेत्र")} <span>*</span>
+                      </label>
+                      <input
+                        id="vol-zone"
+                        type="text"
+                        placeholder={t("e.g. North Campus, Sector 18", "जैसे: नॉर्थ कैंपस, सेक्टर 18")}
+                        value={volunteerZone}
+                        onChange={(e) => setVolunteerZone(e.target.value)}
+                        required
+                      />
+                    </div>
+
+                    <div className="auth-field-grid">
+                      <div className="auth-field">
+                        <label htmlFor="vol-vehicle">
+                          {t("Vehicle Type", "वाहन का प्रकार")}
+                        </label>
+                        <select
+                          id="vol-vehicle"
+                          value={volunteerVehicle}
+                          onChange={(e) => setVolunteerVehicle(e.target.value)}
+                        >
+                          <option value="Two-Wheeler">{t("Two-Wheeler", "दोपहिया वाहन")}</option>
+                          <option value="Car / Van">{t("Car / Van", "कार / वैन")}</option>
+                          <option value="Bicycle / On Foot">{t("Bicycle / On Foot", "साइकिल / पैदल")}</option>
+                        </select>
+                      </div>
+
+                      <div className="auth-field">
+                        <label htmlFor="vol-availability">
+                          {t("Availability", "उपलब्धता")}
+                        </label>
+                        <select
+                          id="vol-availability"
+                          value={volunteerAvailability}
+                          onChange={(e) => setVolunteerAvailability(e.target.value)}
+                        >
+                          <option value="Flexible / Anytime">{t("Flexible / Anytime", "किसी भी समय")}</option>
+                          <option value="Weekdays">{t("Weekdays", "सप्ताह के दिन")}</option>
+                          <option value="Weekends & Evenings">{t("Weekends & Evenings", "वीकेंड व शाम")}</option>
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                <div className="auth-field">
+                  <label htmlFor="auth-city">
+                    {t("City / Locality", "शहर / क्षेत्र")}
+                  </label>
+                  <input
+                    id="auth-city"
+                    type="text"
+                    placeholder={t("e.g. Mumbai", "जैसे: मुंबई")}
+                    value={city}
+                    onChange={(e) => setCity(e.target.value)}
+                  />
+                </div>
+              </>
             )}
 
-            <input
-              type="email"
-              placeholder="Email Address"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-            />
-
-            <input
-              type="password"
-              placeholder="Password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-            />
-
-            {page === "signup" && (
+            <div className="auth-field">
+              <label htmlFor="auth-email">
+                {t("Email Address", "ईमेल पता")} <span>*</span>
+              </label>
               <input
-                type="password"
-                placeholder="Confirm Password"
-                value={confirmPassword}
-                onChange={(e) =>
-                  setConfirmPassword(e.target.value)
-                }
+                id="auth-email"
+                type="email"
+                placeholder="you@example.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
                 required
               />
-            )}
+            </div>
+
+            <div className={page === "signup" ? "auth-field-grid" : ""}>
+              <div className="auth-field">
+                <label htmlFor="auth-password">
+                  {t("Password", "पासवर्ड")} <span>*</span>
+                </label>
+                <div className="auth-password-wrap">
+                  <input
+                    id="auth-password"
+                    type={showPassword ? "text" : "password"}
+                    placeholder={t("Enter password", "पासवर्ड दर्ज करें")}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
+                  />
+                  <button
+                    type="button"
+                    className="auth-toggle-pw"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                  >
+                    {showPassword ? t("Hide", "छिपाएँ") : t("Show", "देखें")}
+                  </button>
+                </div>
+              </div>
+
+              {page === "signup" && (
+                <div className="auth-field">
+                  <label htmlFor="auth-confirm-password">
+                    {t("Confirm Password", "पासवर्ड की पुष्टि करें")} <span>*</span>
+                  </label>
+                  <input
+                    id="auth-confirm-password"
+                    type={showPassword ? "text" : "password"}
+                    placeholder={t("Re-enter password", "दोबारा पासवर्ड दर्ज करें")}
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    required
+                  />
+                </div>
+              )}
+            </div>
 
             {page === "login" && (
-              <>
+              <div className="auth-login-helpers">
                 <button
                   type="button"
                   className="forgot"
                   onClick={handleReset}
                   disabled={loading}
                 >
-                  Forgot Password?
+                  {t("Forgot Password?", "पासवर्ड भूल गए?")}
                 </button>
-
-                <button
-                  type="button"
-                  className="forgot"
-                  onClick={handleResendVerification}
-                  disabled={loading}
-                >
-                  Resend Verification Email
-                </button>
-              </>
+              </div>
             )}
 
             <button
@@ -418,40 +1272,49 @@ function Auth() {
               disabled={loading}
             >
               {loading
-                ? "Please wait..."
+                ? t("Please wait...", "कृपया प्रतीक्षा करें...")
                 : page === "login"
-                  ? "Sign In"
-                  : "Create Account"}
+                  ? t(`Sign In as ${role} →`, `${role} डैशबोर्ड खोलें →`)
+                  : t(`Create ${role} Account →`, `${role} खाता बनाएँ →`)}
             </button>
-
           </form>
 
           {message && (
-            <div className="auth-message">
-              {message}
+            <div
+              className={`auth-message ${isError ? "is-error" : "is-success"}`}
+              role={isError ? "alert" : "status"}
+            >
+              <p>{message}</p>
+              {needsVerification && page === "login" && (
+                <button
+                  type="button"
+                  className="auth-resend-btn"
+                  onClick={handleResendVerification}
+                  disabled={loading}
+                >
+                  📧 {t("Resend Verification Email", "सत्यापन ईमेल पुनः भेजें")}
+                </button>
+              )}
             </div>
           )}
 
           <p className="auth-switch">
             {page === "login"
-              ? "Don't have an account?"
-              : "Already have an account?"}
+              ? t("Don't have an account?", "क्या आपका खाता नहीं है?")
+              : t("Already have an account?", "क्या पहले से खाता है?")}
 
             <button
               type="button"
               onClick={() => {
-                setPage(
-                  page === "login" ? "signup" : "login"
-                );
-                setMessage("");
+                setPage(page === "login" ? "signup" : "login");
+                showFeedback("", false);
               }}
             >
-              {page === "login" ? "Sign Up" : "Login"}
+              {page === "login" ? t("Create Account", "साइन अप करें") : t("Sign In", "लॉगिन करें")}
             </button>
           </p>
-
         </div>
-      </div>
+      </main>
     </div>
   );
 }
