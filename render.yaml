@@ -19,7 +19,7 @@ services:
       - key: ALLOWED_ORIGIN_REGEX
         value: https://.*\.vercel\.app
       - key: CONTACT_RECEIVER_EMAIL
-        value: aistories776@gmail.com
+        value: NourishNet123@gmail.com
       - key: SMTP_USER
         sync: false
       - key: SMTP_APP_PASSWORD

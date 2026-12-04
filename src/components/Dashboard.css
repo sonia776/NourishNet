@@ -213,6 +213,24 @@
 .ngo-status.picked-up { background: #e5f0fd; }
 .ngo-status.delivered { background: #e0f4e2; }
 
+.volunteer-arrival-badge {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: #e9f6ee;
+  border: 1px solid #bfe2cb;
+  border-left: 4px solid #1f643a;
+  color: #144329;
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.volunteer-arrival-badge strong {
+  color: #0e331f;
+}
+
 .auth-dashboard .ngo-otp {
   border: 2px dashed var(--green);
   text-align: center;

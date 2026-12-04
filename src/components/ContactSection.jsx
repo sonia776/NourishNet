@@ -3,7 +3,7 @@ import { addDoc, collection, serverTimestamp } from 'firebase/firestore'
 import { db } from './firestore.js'
 
 const LOCAL_CONTACT_KEY = 'replate-contact-messages'
-const RECEIVER_EMAIL = 'aistories776@gmail.com'
+const RECEIVER_EMAIL = 'NourishNet123@gmail.com'
 const API_BASE = (import.meta.env.VITE_AI_API_URL || 'http://localhost:8000').replace(/\/$/, '')
 
 const INITIAL_FORM = {
@@ -109,7 +109,7 @@ function ContactSection({ language = 'en' }) {
         // Backend offline — will relay directly via FormSubmit below
       }
 
-      // 3. Zero-config FormSubmit relay to aistories776@gmail.com when Gmail SMTP isn't configured
+      // 3. Zero-config FormSubmit relay to NourishNet123@gmail.com when Gmail SMTP isn't configured
       if (!emailDelivered) {
         try {
           const fsRes = await fetch(`https://formsubmit.co/ajax/${RECEIVER_EMAIL}`, {

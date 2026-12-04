@@ -873,11 +873,50 @@ function DonorForm({ language = 'en', profile }) {
                       </strong>
                     </p>
 
+                    {(item.volunteer || ['Assigned', 'Picked Up', 'Delivered'].includes(item.status)) && (() => {
+                      const volunteerDisplay = (
+                        item.volunteerName ||
+                        (item.volunteerEmail ? item.volunteerEmail.split('@')[0] : '') ||
+                        t('Assigned Volunteer', 'निर्धारित स्वयंसेवक')
+                      ).trim()
+                      return (
+                        <div className="volunteer-arrival-badge">
+                          <span>🚴</span>
+                          <div>
+                            {item.status === 'Assigned' && (
+                              <>
+                                <strong>{volunteerDisplay}</strong>{' '}
+                                {t('is coming to pick up your food.', 'आपका भोजन लेने आ रहे हैं।')}
+                              </>
+                            )}
+                            {item.status === 'Picked Up' && (
+                              <>
+                                {t('Picked up by', 'पिकअप किया गया')}: <strong>{volunteerDisplay}</strong>
+                                {item.acceptedBy ? ` → ${item.acceptedBy}` : ''}
+                              </>
+                            )}
+                            {item.status === 'Delivered' && (
+                              <>
+                                {t('Delivered by', 'डिलीवर किया गया')}: <strong>{volunteerDisplay}</strong>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      )
+                    })()}
+
                     {item.status === 'Assigned' && !expired && (
-                      <p className="ngo-otp">
-                        {t('Pickup OTP (tell the volunteer)', 'पिकअप OTP (स्वयंसेवक को बताएँ)')}:
-                        <strong>{item.pickupOTP}</strong>
-                      </p>
+                      <div className="ngo-otp">
+                        <p style={{ margin: 0 }}>
+                          {t('Pickup OTP (tell the volunteer)', 'पिकअप OTP (स्वयंसेवक को बताएँ)')}:{' '}
+                          <strong>{item.pickupOTP}</strong>
+                        </p>
+                        <small style={{ display: 'block', marginTop: '4px', opacity: 0.85 }}>
+                          ✉️ {donorEmail
+                            ? t(`Sent to your login email (${donorEmail}) — do not share with anyone else.`, `आपके लॉगिन ईमेल (${donorEmail}) पर भी भेजा गया — किसी और से साझा न करें।`)
+                            : t('Do not share with anyone except the assigned volunteer.', 'केवल निर्धारित स्वयंसेवक को ही बताएँ, किसी और से साझा न करें।')}
+                        </small>
+                      </div>
                     )}
 
                     {!expired && item.status !== 'Delivered' && (

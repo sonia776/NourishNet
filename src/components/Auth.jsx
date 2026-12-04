@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import {
+  applyActionCode,
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
   sendEmailVerification,
@@ -21,7 +22,7 @@ import Profile from "./Profile.jsx";
 import ImpactDashboard from "./ImpactDashboard.jsx";
 import RouteMap from "./RouteMap.jsx";
 import NotificationBell from "./NotificationBell.jsx";
-import { setActiveUser, syncUserProfileToBackend } from "./donationStore.js";
+import { API_BASE, setActiveUser, syncUserProfileToBackend } from "./donationStore.js";
 
 import "./Auth.css";
 import "./Dashboard.css";
@@ -29,6 +30,59 @@ import "./Dashboard.css";
 const LOCAL_PROFILES_KEY = "replate-user-profiles";
 const LOCAL_EMAIL_MAP_KEY = "replate-email-profiles";
 const ACTIVE_SESSION_KEY = "replate-active-session";
+
+const checkBackendEmailVerified = async (userEmail) => {
+  const clean = (userEmail || "").trim().toLowerCase();
+  if (!clean) return false;
+  try {
+    const res = await fetch(
+      `${API_BASE}/api/auth/verification-status?email=${encodeURIComponent(clean)}`
+    );
+    if (!res.ok) return false;
+    const data = await res.json();
+    return Boolean(data?.verified);
+  } catch {
+    return false;
+  }
+};
+
+const sendBrandedVerification = async (
+  firebaseUser,
+  { emailAddress, displayName, selectedRole }
+) => {
+  const origin =
+    typeof window !== "undefined" ? window.location.origin : "http://localhost:5173";
+
+  try {
+    const res = await fetch(`${API_BASE}/api/auth/send-verification`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        email: emailAddress,
+        name: displayName,
+        role: selectedRole,
+        origin,
+      }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data?.emailSent) {
+        return { mode: "custom_smtp" };
+      }
+    }
+  } catch {
+    // Fall back to Firebase email verification link if backend/SMTP is unavailable
+  }
+
+  const continueUrl = `${origin}/?verified=1&role=${encodeURIComponent(
+    selectedRole
+  )}&verifiedEmail=${encodeURIComponent(emailAddress)}`;
+  await sendEmailVerification(firebaseUser, {
+    url: continueUrl,
+    handleCodeInApp: false,
+  });
+  return { mode: "firebase" };
+};
 
 // Normalize old role names
 const normalizeRole = (role) => {
@@ -42,8 +96,6 @@ const normalizeRole = (role) => {
 
   return "";
 };
-
-const API_BASE = (import.meta.env.VITE_AI_API_URL || "http://localhost:8000").replace(/\/$/, "");
 
 async function fetchBackendUserProfile(uid, email) {
   try {
@@ -228,6 +280,148 @@ function Auth({ language = "en", onBackHome }) {
   const [userRole, setUserRole] = useState("");
   const [profile, setProfile] = useState(null);
   const [view, setView] = useState("dashboard");
+  const [showWelcomeSplash, setShowWelcomeSplash] = useState(false);
+  const [verifyBanner, setVerifyBanner] = useState(null);
+
+  useEffect(() => {
+    if (!showWelcomeSplash) return;
+    const timer = setTimeout(() => {
+      setShowWelcomeSplash(false);
+    }, 3400);
+    return () => clearTimeout(timer);
+  }, [showWelcomeSplash]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const verifyToken = params.get("verifyToken");
+    const mode = params.get("mode");
+    const oobCode = params.get("oobCode");
+    const verifiedFlag = params.get("verified");
+    const queryRole = normalizeRole(params.get("role"));
+    const queryEmail = (params.get("verifiedEmail") || "").trim();
+
+    if (!verifyToken && verifiedFlag !== "1" && !(mode === "verifyEmail" && oobCode)) {
+      return;
+    }
+
+    const cleanUrl = () => {
+      window.history.replaceState({}, document.title, window.location.pathname);
+    };
+
+    if (verifyToken) {
+      let active = true;
+      setVerifyBanner({
+        status: "loading",
+        title: t("Verifying your email...", "आपका ईमेल सत्यापित हो रहा है..."),
+        text: t("Confirming your RE:PLATE verification link.", "RE:PLATE सत्यापन लिंक की पुष्टि हो रही है।"),
+      });
+
+      fetch(`${API_BASE}/api/auth/verify-token`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: verifyToken }),
+      })
+        .then((res) => (res.ok ? res.json() : { ok: false, reason: "invalid" }))
+        .then((data) => {
+          if (!active) return;
+          cleanUrl();
+          if (data?.ok) {
+            const matchedRole = normalizeRole(data.role) || queryRole || "Donor";
+            setRole(matchedRole);
+            if (data.email) setEmail(data.email);
+            setPage("login");
+            setVerifyBanner({
+              status: "success",
+              title: t("🎉 Email Verification Successful!", "🎉 ईमेल सत्यापन सफल हो गया!"),
+              text: t(
+                `Your ${matchedRole} account (${data.email}) on RE:PLATE is verified! Please sign in below to open your dashboard.`,
+                `RE:PLATE पर आपका ${matchedRole} खाता (${data.email}) सत्यापित हो गया है! अब नीचे लॉगिन करें।`
+              ),
+            });
+          } else {
+            setVerifyBanner({
+              status: "error",
+              title: t("⚠️ Verification Link Expired or Invalid", "⚠️ सत्यापन लिंक अमान्य या समाप्त हो गया"),
+              text: t(
+                "Please sign in below and click 'Resend Verification Email' to get a fresh RE:PLATE verification link.",
+                "कृपया नीचे लॉगिन करें और नया RE:PLATE सत्यापन लिंक पाने के लिए 'सत्यापन ईमेल पुनः भेजें' पर क्लिक करें।"
+              ),
+            });
+          }
+        })
+        .catch(() => {
+          if (!active) return;
+          setVerifyBanner({
+            status: "error",
+            title: t("⚠️ Could Not Verify Link", "⚠️ लिंक सत्यापित नहीं हो सका"),
+            text: t(
+              "Please make sure the backend server is reachable and try again.",
+              "कृपया सर्वर से कनेक्शन जांचें और पुनः प्रयास करें।"
+            ),
+          });
+        });
+
+      return () => {
+        active = false;
+      };
+    }
+
+    if (mode === "verifyEmail" && oobCode) {
+      let active = true;
+      setVerifyBanner({
+        status: "loading",
+        title: t("Verifying your email...", "आपका ईमेल सत्यापित हो रहा है..."),
+        text: t("Completing Firebase verification for RE:PLATE.", "RE:PLATE के लिए ईमेल सत्यापन पूरा हो रहा है।"),
+      });
+      applyActionCode(auth, oobCode)
+        .then(() => {
+          if (!active) return;
+          cleanUrl();
+          if (queryRole) setRole(queryRole);
+          if (queryEmail) setEmail(queryEmail);
+          setPage("login");
+          setVerifyBanner({
+            status: "success",
+            title: t("🎉 Email Verification Successful!", "🎉 ईमेल सत्यापन सफल हो गया!"),
+            text: t(
+              "Your RE:PLATE email verification is complete! You can now sign in below.",
+              "आपका RE:PLATE ईमेल सत्यापन पूरा हो गया है! अब आप नीचे लॉगिन कर सकते हैं।"
+            ),
+          });
+        })
+        .catch(() => {
+          if (!active) return;
+          cleanUrl();
+          setVerifyBanner({
+            status: "error",
+            title: t("⚠️ Verification Link Expired or Already Used", "⚠️ सत्यापन लिंक पहले ही उपयोग हो चुका है या समाप्त हो गया"),
+            text: t(
+              "If you already verified earlier, sign in directly below or click Resend Verification Email.",
+              "यदि आपने पहले ही सत्यापित कर लिया है, तो सीधे लॉगिन करें या पुनः भेजें पर क्लिक करें।"
+            ),
+          });
+        });
+      return () => {
+        active = false;
+      };
+    }
+
+    if (verifiedFlag === "1") {
+      cleanUrl();
+      if (queryRole) setRole(queryRole);
+      if (queryEmail) setEmail(queryEmail);
+      setPage("login");
+      setVerifyBanner({
+        status: "success",
+        title: t("🎉 Email Verification Successful!", "🎉 ईमेल सत्यापन सफल हो गया!"),
+        text: t(
+          `Your ${queryRole || "RE:PLATE"} account${queryEmail ? ` (${queryEmail})` : ""} is now verified! Sign in below to continue.`,
+          `आपका ${queryRole || "RE:PLATE"} खाता${queryEmail ? ` (${queryEmail})` : ""} सत्यापित हो गया है! आगे बढ़ने के लिए नीचे लॉगिन करें।`
+        ),
+      });
+    }
+  }, []);
 
   const showFeedback = (text, errorFlag = false, resendFlag = false) => {
     setMessage(text);
@@ -280,7 +474,7 @@ function Auth({ language = "en", onBackHome }) {
     };
   };
 
-  const openDashboardWithProfile = (userObj, profileData) => {
+  const openDashboardWithProfile = (userObj, profileData, showWelcome = false) => {
     const correctedRole = normalizeRole(profileData?.role);
     if (!correctedRole) return false;
 
@@ -297,6 +491,7 @@ function Auth({ language = "en", onBackHome }) {
     setUserRole(correctedRole);
     setUser(userObj);
     setView("dashboard");
+    setShowWelcomeSplash(Boolean(showWelcome));
     showFeedback("", false);
     return true;
   };
@@ -339,7 +534,12 @@ function Auth({ language = "en", onBackHome }) {
     const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
       if (!active) return;
 
-      if (!currentUser || !currentUser.emailVerified) {
+      const isVerified = currentUser
+        ? currentUser.emailVerified || (await checkBackendEmailVerified(currentUser.email))
+        : false;
+      if (!active) return;
+
+      if (!currentUser || !isVerified) {
         saveActiveSession(null);
         setActiveUser(null);
         setUser(null);
@@ -366,7 +566,7 @@ function Auth({ language = "en", onBackHome }) {
             uid: currentUser.uid,
             email: currentUser.email,
             displayName: currentUser.displayName,
-            emailVerified: currentUser.emailVerified,
+            emailVerified: isVerified,
           },
           {
             ...userData,
@@ -474,7 +674,11 @@ function Auth({ language = "en", onBackHome }) {
         createdAt: new Date().toISOString(),
       };
 
-      await sendEmailVerification(result.user);
+      await sendBrandedVerification(result.user, {
+        emailAddress: trimmedEmail,
+        displayName,
+        selectedRole,
+      });
       await tryFirestoreWrite(result.user.uid, profileDoc);
       saveLocalProfile(profileDoc);
       await syncUserProfileToBackend(profileDoc);
@@ -517,13 +721,15 @@ function Auth({ language = "en", onBackHome }) {
     try {
       setLoading(true);
       const result = await signInWithEmailAndPassword(auth, trimmedEmail, password);
+      const isVerified =
+        result.user.emailVerified || (await checkBackendEmailVerified(trimmedEmail));
 
-      if (!result.user.emailVerified) {
+      if (!isVerified) {
         await signOut(auth);
         showFeedback(
           t(
-            "Your email is not verified yet. Please open the verification link in your email inbox (or Spam), then sign in again.",
-            "आपका ईमेल अभी सत्यापित नहीं है। कृपया ईमेल इनबॉक्स/स्पैम में आए लिंक से सत्यापित करें और फिर लॉगिन करें।"
+            "Your email is not verified yet. Please open the RE:PLATE verification link in your email inbox (or Spam), then sign in again.",
+            "आपका ईमेल अभी सत्यापित नहीं है। कृपया ईमेल इनबॉक्स/स्पैम में आए RE:PLATE सत्यापन लिंक से सत्यापित करें और फिर लॉगिन करें।"
           ),
           true,
           true
@@ -555,7 +761,7 @@ function Auth({ language = "en", onBackHome }) {
         uid: result.user.uid,
         email: result.user.email,
         displayName: result.user.displayName,
-        emailVerified: result.user.emailVerified,
+        emailVerified: isVerified,
       };
 
       const finalProfile = {
@@ -569,7 +775,7 @@ function Auth({ language = "en", onBackHome }) {
       };
 
       await tryFirestoreWrite(userObj.uid, finalProfile);
-      openDashboardWithProfile(userObj, finalProfile);
+      openDashboardWithProfile(userObj, finalProfile, true);
     } catch (error) {
       showFeedback(formatFirebaseAuthError(error, hindi), true);
     } finally {
@@ -590,18 +796,25 @@ function Auth({ language = "en", onBackHome }) {
 
     try {
       setLoading(true);
+      const selectedRole = normalizeRole(role) || "Donor";
       const result = await signInWithEmailAndPassword(auth, trimmedEmail, password);
-      if (result.user.emailVerified) {
+      const isVerified =
+        result.user.emailVerified || (await checkBackendEmailVerified(trimmedEmail));
+      if (isVerified) {
         showFeedback(
           t("Email is already verified! Click Sign In below.", "ईमेल पहले से सत्यापित है! अब नीचे लॉगिन पर क्लिक करें।"),
           false
         );
       } else {
-        await sendEmailVerification(result.user);
+        await sendBrandedVerification(result.user, {
+          emailAddress: trimmedEmail,
+          displayName: result.user.displayName || trimmedEmail.split("@")[0],
+          selectedRole,
+        });
         showFeedback(
           t(
-            `New verification email sent to ${trimmedEmail}. Please check Inbox/Spam.`,
-            `${trimmedEmail} पर नया सत्यापन ईमेल भेज दिया गया है। कृपया इनबॉक्स/स्पैम जाँचें।`
+            `New RE:PLATE verification email (${selectedRole}) sent to ${trimmedEmail}. Please check Inbox/Spam.`,
+            `${trimmedEmail} पर नया RE:PLATE (${selectedRole}) सत्यापन ईमेल भेज दिया गया है। कृपया इनबॉक्स/स्पैम जाँचें।`
           ),
           false
         );
@@ -648,6 +861,7 @@ function Auth({ language = "en", onBackHome }) {
     } catch {
       // Ignore signOut errors during fallback session cleanup
     } finally {
+      setShowWelcomeSplash(false);
       setUser(null);
       setUserRole("");
       setProfile(null);
@@ -672,7 +886,7 @@ function Auth({ language = "en", onBackHome }) {
     );
   }
 
-  // ROLE-BASED DASHBOARD (NO BACK TO HOME BUTTON — LOGOUT RETURNS TO HOME)
+  // ROLE-BASED DASHBOARD (FULL-SCREEN WELCOME MESSAGE BEFORE DASHBOARD ON LOGIN)
   if (user && userRole) {
     const headerTitle =
       profile?.roleDetails?.ngoName ||
@@ -680,6 +894,69 @@ function Auth({ language = "en", onBackHome }) {
       profile?.name ||
       user.displayName ||
       user.email;
+
+    if (showWelcomeSplash) {
+      const welcomeConfig = {
+        Donor: {
+          icon: "🍱",
+          badge: t("Donor Portal · Food Hero", "डोनर पोर्टल · अन्नदाता"),
+          headline: t(`Welcome back, ${headerTitle}!`, `दिल से स्वागत है, ${headerTitle}!`),
+          quote: t(
+            "Thank you for turning extra meals into hope today. Every plate you share brings warmth, dignity, and a smile to someone's table.",
+            "आज अतिरिक्त भोजन को उम्मीद में बदलने के लिए धन्यवाद। आपकी बाँटी हुई हर थाली किसी के चेहरे पर मुस्कान और सम्मान लाती है।"
+          ),
+        },
+        NGO: {
+          icon: "🏛️",
+          badge: t("NGO Partner · Community Bridge", "एनजीओ पार्टनर · सेवा सेतु"),
+          headline: t(`Welcome back, ${headerTitle}!`, `दिल से स्वागत है, ${headerTitle}!`),
+          quote: t(
+            "Thank you for being the caring bridge between surplus food and hungry hearts. Together, we make sure no good meal ever goes to waste.",
+            "जरूरतमंदों तक समय पर भोजन पहुँचाने का प्यारा सेतु बनने के लिए धन्यवाद। आपके सहयोग से कोई भी अच्छा भोजन व्यर्थ नहीं जाता।"
+          ),
+        },
+        Volunteer: {
+          icon: "🚴",
+          badge: t("Rescue Volunteer · On-Time Hero", "स्वयंसेवक · समय के नायक"),
+          headline: t(`Welcome back, ${headerTitle}!`, `दिल से स्वागत है, ${headerTitle}!`),
+          quote: t(
+            "Thank you for stepping up on the road today! Every pickup and delivery you complete brings fresh food safely to someone who truly needs it.",
+            "आज सेवा के लिए कदम बढ़ाने का दिल से धन्यवाद! आपका हर पिकअप और डिलीवरी किसी जरूरतमंद तक सुरक्षित भोजन पहुँचाता है।"
+          ),
+        },
+      }[userRole] || {
+        icon: "🌿",
+        badge: "RE:PLATE",
+        headline: t(`Welcome, ${headerTitle}!`, `स्वागत है, ${headerTitle}!`),
+        quote: t(
+          "Together we rescue food and spread kindness.",
+          "आइए मिलकर भोजन बचाएँ और खुशियाँ फैलाएँ।"
+        ),
+      };
+
+      return (
+        <div className={`auth-welcome-screen is-${userRole.toLowerCase()}`}>
+          <div className="auth-welcome-card">
+            <div className="auth-welcome-icon">{welcomeConfig.icon}</div>
+            <span className="auth-welcome-badge">🌿 {welcomeConfig.badge}</span>
+            <h1>{welcomeConfig.headline}</h1>
+            <p className="auth-welcome-quote">{welcomeConfig.quote}</p>
+
+            <div className="auth-welcome-progress" aria-hidden="true">
+              <div className="auth-welcome-progress-bar" />
+            </div>
+
+            <button
+              type="button"
+              className="auth-welcome-enter-btn"
+              onClick={() => setShowWelcomeSplash(false)}
+            >
+              {t(`Open ${userRole} Dashboard →`, `${userRole} डैशबोर्ड खोलें →`)}
+            </button>
+          </div>
+        </div>
+      );
+    }
 
     return (
       <div className="auth-dashboard">
@@ -892,6 +1169,23 @@ function Auth({ language = "en", onBackHome }) {
         )}
 
         <div className={`auth-card ${page === "signup" ? "is-signup" : ""}`}>
+          {verifyBanner && (
+            <div className={`auth-verify-banner is-${verifyBanner.status}`} role="status">
+              <div className="auth-verify-banner-copy">
+                <strong>{verifyBanner.title}</strong>
+                <p>{verifyBanner.text}</p>
+              </div>
+              <button
+                type="button"
+                className="auth-verify-close"
+                aria-label="Close notice"
+                onClick={() => setVerifyBanner(null)}
+              >
+                ✕
+              </button>
+            </div>
+          )}
+
           <div className="auth-mode-tabs" role="tablist">
             <button
               type="button"

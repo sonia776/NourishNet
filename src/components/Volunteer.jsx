@@ -563,7 +563,7 @@ function Volunteer({ language = 'en', profile }) {
                       volunteer: true,
                       volunteerEmail: volEmail,
                       volunteerUid: volUid,
-                      volunteerName: profile?.name || ''
+                      volunteerName: profile?.name || volEmail.split('@')[0] || 'RE:PLATE Volunteer'
                     })
                   }}
                 >
@@ -654,7 +654,10 @@ function Volunteer({ language = 'en', profile }) {
                         expected={item.pickupOTP}
                         onVerified={() => {
                           if (getSafeUntil(item) <= Date.now()) return
-                          updateDonation(item.id, { status: 'Picked Up' })
+                          updateDonation(item.id, {
+                            status: 'Picked Up',
+                            volunteerName: item.volunteerName || profile?.name || volEmail.split('@')[0] || 'RE:PLATE Volunteer'
+                          })
                         }}
                         hindi={hindi}
                       />

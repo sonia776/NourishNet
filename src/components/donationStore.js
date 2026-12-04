@@ -2,7 +2,7 @@
 // Syncs with the FastAPI + SQLite backend (and keeps localStorage as instant cache/offline fallback).
 import { useSyncExternalStore } from 'react'
 
-const API_BASE = (import.meta.env.VITE_AI_API_URL || 'http://localhost:8000').replace(/\/$/, '')
+export const API_BASE = (import.meta.env.VITE_AI_API_URL || 'http://localhost:8000').replace(/\/$/, '')
 
 const DONATIONS_KEY = 'replate-donations'
 const CAPACITY_KEY = 'replate-ngo-capacity'

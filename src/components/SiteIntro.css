@@ -1,0 +1,270 @@
+@property --intro-portal {
+  syntax: '<percentage>';
+  inherits: false;
+  initial-value: 0%;
+}
+
+.site-intro-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  cursor: pointer;
+  user-select: none;
+}
+
+.site-intro-overlay.is-revealing {
+  pointer-events: none;
+}
+
+.site-intro-backdrop {
+  position: absolute;
+  inset: 0;
+  --intro-portal: 0%;
+  background: radial-gradient(
+    circle at 50% 50%,
+    transparent calc(var(--intro-portal) - 1%),
+    #164b2f var(--intro-portal),
+    #0b2c1a calc(var(--intro-portal) + 28%),
+    #06180e 100%
+  );
+}
+
+.site-intro-overlay.is-revealing .site-intro-backdrop {
+  animation: introPortalExpand 1.05s cubic-bezier(0.74, 0, 0.22, 1) forwards;
+}
+
+.site-intro-portal-ring {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: min(360px, 76vw);
+  height: min(360px, 76vw);
+  border-radius: 50%;
+  transform: translate(-50%, -50%) scale(0.75);
+  border: 2px solid rgba(242, 159, 61, 0);
+  box-shadow: 0 0 0 0 rgba(167, 243, 208, 0);
+  pointer-events: none;
+}
+
+.site-intro-overlay.is-revealing .site-intro-portal-ring {
+  border-color: rgba(242, 159, 61, 0.72);
+  box-shadow:
+    0 0 42px rgba(167, 243, 208, 0.45),
+    inset 0 0 36px rgba(242, 159, 61, 0.35);
+  animation: introRingWave 1.02s cubic-bezier(0.68, 0, 0.24, 1) forwards;
+}
+
+.site-intro-stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  padding: 28px 36px;
+}
+
+.site-intro-overlay.is-revealing .site-intro-stage {
+  animation: introBrandFlyThrough 0.92s cubic-bezier(0.66, 0, 0.22, 1) forwards;
+}
+
+.site-intro-plate-orbit {
+  position: absolute;
+  width: clamp(230px, 46vw, 410px);
+  height: clamp(230px, 46vw, 410px);
+  border-radius: 50%;
+  border: 1.5px solid rgba(203, 232, 212, 0.22);
+  box-shadow:
+    0 0 60px rgba(45, 134, 83, 0.28),
+    inset 0 0 36px rgba(255, 255, 255, 0.05);
+  animation: introOrbitEnter 0.95s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.site-intro-plate-arc {
+  position: absolute;
+  inset: -2px;
+  border-radius: 50%;
+  border: 2.5px solid transparent;
+  border-top-color: #f29f3d;
+  border-right-color: rgba(167, 243, 208, 0.85);
+  animation: introArcSpin 2.6s linear infinite;
+}
+
+.site-intro-brand {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: clamp(10px, 2vw, 18px);
+  padding: 12px 20px;
+}
+
+.site-intro-leaf {
+  font-size: clamp(40px, 7.5vw, 76px);
+  line-height: 1;
+  filter: drop-shadow(0 8px 22px rgba(0, 0, 0, 0.35));
+  animation:
+    introLeafPop 0.85s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both,
+    introLeafFloat 2.4s ease-in-out 0.95s infinite;
+}
+
+.site-intro-wordmark {
+  display: inline-flex;
+  align-items: baseline;
+  font-family: 'Poppins', sans-serif;
+  font-size: clamp(32px, 6.4vw, 68px);
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #f8faee;
+  text-shadow: 0 10px 30px rgba(4, 22, 12, 0.42);
+}
+
+.site-intro-char {
+  display: inline-block;
+  animation: introCharRise 0.62s cubic-bezier(0.22, 1, 0.36, 1) calc(0.16s + var(--char-index) * 0.055s) both;
+}
+
+.site-intro-char.is-colon {
+  color: #f6b352;
+  padding: 0 2px;
+}
+
+.site-intro-skip {
+  position: absolute;
+  right: 24px;
+  bottom: 24px;
+  z-index: 4;
+  background: rgba(255, 255, 255, 0.12);
+  color: rgba(248, 250, 238, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 999px;
+  padding: 8px 16px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+  transition: opacity 0.25s ease, background 0.2s ease;
+}
+
+.site-intro-skip:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.site-intro-overlay.is-revealing .site-intro-skip {
+  opacity: 0;
+  pointer-events: none;
+}
+
+@keyframes introOrbitEnter {
+  0% {
+    opacity: 0;
+    transform: scale(0.55);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes introArcSpin {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes introLeafPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.25) rotate(-38deg) translateY(14px);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.12) rotate(7deg) translateY(-2px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg) translateY(0);
+  }
+}
+
+@keyframes introLeafFloat {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-4px) rotate(4deg);
+  }
+}
+
+@keyframes introCharRise {
+  0% {
+    opacity: 0;
+    transform: translateY(26px) scale(0.84);
+    filter: blur(5px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0);
+  }
+}
+
+@keyframes introPortalExpand {
+  0% {
+    --intro-portal: 0%;
+    opacity: 1;
+  }
+  84% {
+    --intro-portal: 108%;
+    opacity: 1;
+  }
+  100% {
+    --intro-portal: 118%;
+    opacity: 0;
+  }
+}
+
+@keyframes introRingWave {
+  0% {
+    transform: translate(-50%, -50%) scale(0.75);
+    opacity: 0.95;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(7.2);
+    opacity: 0;
+  }
+}
+
+@keyframes introBrandFlyThrough {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+    filter: blur(0px);
+  }
+  55% {
+    opacity: 0.92;
+    transform: scale(1.65);
+    filter: blur(1.5px);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(3.15);
+    filter: blur(9px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .site-intro-plate-arc,
+  .site-intro-leaf {
+    animation: none;
+  }
+
+  .site-intro-overlay.is-revealing .site-intro-backdrop,
+  .site-intro-overlay.is-revealing .site-intro-stage {
+    animation-duration: 0.35s;
+  }
+}

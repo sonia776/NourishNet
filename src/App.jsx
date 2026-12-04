@@ -2,17 +2,40 @@
 import { useEffect, useState } from 'react'
 import Auth from './components/Auth.jsx'
 import ContactSection from './components/ContactSection.jsx'
+import SiteIntro from './components/SiteIntro.jsx'
 import replateHeroImg from './assets/replate-hero.jpg'
 import './App.css'
 
 const SECTION_IDS = ['home', 'about', 'how-it-works', 'impact', 'contact']
 
+function hasVerificationQuery() {
+  if (typeof window === 'undefined') return false
+  const params = new URLSearchParams(window.location.search)
+  return (
+    params.has('verifyToken') ||
+    params.get('verified') === '1' ||
+    (params.get('mode') === 'verifyEmail' && params.has('oobCode'))
+  )
+}
+
 function App() {
-  const [showAuth, setShowAuth] = useState(false)
+  const [showAuth, setShowAuth] = useState(() => hasVerificationQuery())
   const [language, setLanguage] = useState('en')
   const [activeSection, setActiveSection] = useState('home')
+  const [introPhase, setIntroPhase] = useState(() => (hasVerificationQuery() ? 'done' : 'hold'))
 
   const hindi = language === 'hi'
+
+  useEffect(() => {
+    if (introPhase === 'hold') {
+      const timer = setTimeout(() => setIntroPhase('reveal'), 1350)
+      return () => clearTimeout(timer)
+    }
+    if (introPhase === 'reveal') {
+      const timer = setTimeout(() => setIntroPhase('done'), 1050)
+      return () => clearTimeout(timer)
+    }
+  }, [introPhase])
 
   useEffect(() => {
     if (showAuth) return
@@ -49,8 +72,17 @@ function App() {
     )
   }
 
+  const appIntroClass =
+    introPhase === 'hold'
+      ? ' app-intro-hold'
+      : introPhase === 'reveal'
+        ? ' app-intro-reveal'
+        : ''
+
   return (
-    <div className="app">
+    <>
+      <SiteIntro phase={introPhase} onSkip={() => setIntroPhase('done')} />
+      <div className={`app${appIntroClass}`}>
 
       {/* NAVBAR */}
       <header className="navbar">
@@ -365,7 +397,8 @@ function App() {
         <p>© 2026 RE:PLATE. All Rights Reserved.</p>
       </footer>
 
-    </div>
+      </div>
+    </>
   )
 }
 

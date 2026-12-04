@@ -36,6 +36,28 @@ button, a {
 .app {
   width: 100%;
   overflow-x: clip;
+  transform-origin: 50% 38vh;
+}
+
+.app-intro-hold {
+  transform: scale(0.88);
+  filter: blur(6px);
+  pointer-events: none;
+}
+
+.app-intro-reveal {
+  animation: appDepthZoomIn 1.05s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes appDepthZoomIn {
+  0% {
+    transform: scale(0.88);
+    filter: blur(6px);
+  }
+  100% {
+    transform: scale(1);
+    filter: blur(0px);
+  }
 }
 
 section[id] {

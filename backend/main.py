@@ -2,9 +2,7 @@ import base64
 import json
 import os
 import re
-import smtplib
 from datetime import datetime, timedelta
-from email.message import EmailMessage
 from pathlib import Path
 from typing import Any, Literal, Optional
 
@@ -20,6 +18,7 @@ from database import (
     clear_notifications,
     compute_impact,
     create_donation,
+    create_email_verification_token,
     create_ngo_request,
     create_notification,
     delete_donation,
@@ -28,6 +27,7 @@ from database import (
     get_capacity,
     get_db_status,
     init_db,
+    is_email_verified_in_backend,
     list_donations,
     list_ngo_requests,
     list_notifications,
@@ -39,7 +39,9 @@ from database import (
     update_donation,
     update_ngo_request,
     upsert_user,
+    verify_email_token,
 )
+from emailer import is_smtp_configured, send_gmail_smtp, send_verification_email
 from matching import match_ngos_for_donation, recommend_donations_for_ngo
 from route_optimizer import compute_pickup_delivery_preview, optimize_pickup_routes
 from supabase_db import is_supabase_configured
@@ -52,8 +54,8 @@ init_db()
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 GEMINI_MODEL = os.getenv("GEMINI_VISION_MODEL", "gemini-2.5-flash").strip()
 CONTACT_RECEIVER_EMAIL = (
-    os.getenv("CONTACT_RECEIVER_EMAIL", "aistories776@gmail.com").strip()
-    or "aistories776@gmail.com"
+    os.getenv("CONTACT_RECEIVER_EMAIL", "NourishNet123@gmail.com").strip()
+    or "NourishNet123@gmail.com"
 )
 ALLOWED_ORIGINS = [
     origin.strip().rstrip("/")
@@ -142,18 +144,20 @@ class ContactMessageRequest(BaseModel):
     message: str = Field(..., min_length=5, max_length=4000)
 
 
-def _send_contact_gmail_smtp(payload: ContactMessageRequest) -> tuple[bool, str]:
-    smtp_user = os.getenv("SMTP_USER", CONTACT_RECEIVER_EMAIL).strip() or CONTACT_RECEIVER_EMAIL
-    smtp_password = os.getenv("SMTP_APP_PASSWORD", "").strip()
-    if not smtp_password or smtp_password == "your_16_char_gmail_app_password_here":
-        return False, "smtp_not_configured"
+class VerificationEmailRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=160)
+    name: str = Field(default="", max_length=120)
+    role: Literal["Donor", "NGO", "Volunteer"] = "Donor"
+    origin: str = Field(default="http://localhost:5173", max_length=300)
 
-    msg = EmailMessage()
-    msg["Subject"] = f"[RE:PLATE Contact] New message from {payload.name.strip()} ({payload.role})"
-    msg["From"] = smtp_user
-    msg["To"] = CONTACT_RECEIVER_EMAIL
-    msg["Reply-To"] = payload.email.strip()
-    msg.set_content(
+
+class VerifyTokenRequest(BaseModel):
+    token: str = Field(..., min_length=8, max_length=300)
+
+
+def _send_contact_gmail_smtp(payload: ContactMessageRequest) -> tuple[bool, str]:
+    subject = f"[RE:PLATE Contact] New message from {payload.name.strip()} ({payload.role})"
+    body = (
         f"New Contact Us message received on RE:PLATE\n\n"
         f"Name: {payload.name.strip()}\n"
         f"Email: {payload.email.strip()}\n"
@@ -161,14 +165,13 @@ def _send_contact_gmail_smtp(payload: ContactMessageRequest) -> tuple[bool, str]
         f"Time: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n\n"
         f"Message:\n{payload.message.strip()}\n"
     )
-
-    try:
-        with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=15) as server:
-            server.login(smtp_user, smtp_password)
-            server.send_message(msg)
-        return True, "gmail_smtp"
-    except Exception as exc:
-        return False, f"smtp_error:{type(exc).__name__}"
+    return send_gmail_smtp(
+        to_email=CONTACT_RECEIVER_EMAIL,
+        subject=subject,
+        text_body=body,
+        reply_to=payload.email.strip(),
+        from_label="RE:PLATE Contact",
+    )
 
 
 def _parse_data_url(data_url: str) -> tuple[str, str, np.ndarray]:
@@ -249,6 +252,7 @@ def health_check():
         "yoloEngine": "YOLOv8n (ONNX) + OpenCV",
         "database": "Supabase Postgres" if is_supabase_configured() else "SQLite (replate.db)",
         "supabaseConfigured": is_supabase_configured(),
+        "smtpConfigured": is_smtp_configured(),
         "geminiConfigured": bool(GEMINI_API_KEY and GEMINI_API_KEY != "your_gemini_api_key_here"),
     }
 
@@ -266,6 +270,42 @@ def api_migrate_to_supabase():
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@app.post("/api/auth/send-verification")
+def api_send_verification(payload: VerificationEmailRequest):
+    clean_email = payload.email.strip().lower()
+    base_origin = (payload.origin or "http://localhost:5173").strip().rstrip("/")
+    record = create_email_verification_token(
+        email=clean_email,
+        name=payload.name.strip(),
+        role=payload.role,
+    )
+    verify_url = (
+        f"{base_origin}/?verifyToken={record['token']}"
+        f"&role={payload.role}"
+    )
+    email_sent, delivery_mode = send_verification_email(
+        recipient_email=clean_email,
+        recipient_name=record["name"],
+        role=payload.role,
+        verify_url=verify_url,
+    )
+    return {
+        "ok": True,
+        "emailSent": email_sent,
+        "deliveryMode": delivery_mode,
+    }
+
+
+@app.post("/api/auth/verify-token")
+def api_verify_token(payload: VerifyTokenRequest):
+    return verify_email_token(payload.token)
+
+
+@app.get("/api/auth/verification-status")
+def api_verification_status(email: str = ""):
+    return {"verified": is_email_verified_in_backend(email)}
+
+
 @app.post("/api/contact")
 def api_submit_contact(payload: ContactMessageRequest):
     notif = create_notification(
@@ -277,7 +317,6 @@ def api_submit_contact(payload: ContactMessageRequest):
     email_sent, delivery_mode = _send_contact_gmail_smtp(payload)
     return {
         "ok": True,
-        "receiver": CONTACT_RECEIVER_EMAIL,
         "emailSent": email_sent,
         "deliveryMode": delivery_mode,
         "notification": notif,

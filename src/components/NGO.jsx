@@ -543,14 +543,52 @@ function NGO({ language = 'en', profile }) {
               <p className={`ngo-status ${item.status.replace(' ', '-').toLowerCase()}`}>
                 {t('Status', 'स्थिति')}: <strong>{statusText[item.status]}</strong>
               </p>
+              {(item.volunteer || ['Assigned', 'Picked Up', 'Delivered'].includes(item.status)) && (() => {
+                const volunteerDisplay = (
+                  item.volunteerName ||
+                  (item.volunteerEmail ? item.volunteerEmail.split('@')[0] : '') ||
+                  t('Assigned Volunteer', 'निर्धारित स्वयंसेवक')
+                ).trim()
+                return (
+                  <div className="volunteer-arrival-badge">
+                    <span>🚴</span>
+                    <div>
+                      {item.status === 'Assigned' && (
+                        <>
+                          <strong>{volunteerDisplay}</strong>{' '}
+                          {t('confirmed pickup & is coming to deliver this food to your NGO.', 'ने पिकअप कन्फर्म किया है — भोजन लेकर आपके NGO आ रहे हैं।')}
+                        </>
+                      )}
+                      {item.status === 'Picked Up' && (
+                        <>
+                          <strong>{volunteerDisplay}</strong>{' '}
+                          {t('is coming to deliver your food.', 'आपका भोजन पहुँचाने आ रहे हैं।')}
+                        </>
+                      )}
+                      {item.status === 'Delivered' && (
+                        <>
+                          {t('Delivered by', 'डिलीवर किया गया')}: <strong>{volunteerDisplay}</strong>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                )
+              })()}
               {item.status !== 'Delivered' && (
                 <SafeCountdown item={item} now={now} hindi={hindi} />
               )}
               {item.status === 'Picked Up' && item.volunteer && (
-                <p className="ngo-otp">
-                  {t('Delivery OTP (tell the volunteer)', 'डिलीवरी OTP (स्वयंसेवक को बताएँ)')}:{' '}
-                  <strong>{item.deliveryOTP}</strong>
-                </p>
+                <div className="ngo-otp">
+                  <p style={{ margin: 0 }}>
+                    {t('Delivery OTP (tell the volunteer)', 'डिलीवरी OTP (स्वयंसेवक को बताएँ)')}:{' '}
+                    <strong>{item.deliveryOTP}</strong>
+                  </p>
+                  <small style={{ display: 'block', marginTop: '4px', opacity: 0.85 }}>
+                    ✉️ {ngoEmail
+                      ? t(`Sent to your login email (${ngoEmail}) — do not share with anyone else.`, `आपके लॉगिन ईमेल (${ngoEmail}) पर भी भेजा गया — किसी और से साझा न करें।`)
+                      : t('Do not share with anyone except the assigned volunteer.', 'केवल निर्धारित स्वयंसेवक को ही बताएँ, किसी और से साझा न करें।')}
+                  </small>
+                </div>
               )}
               {item.status === 'Delivered' && (
                 <p className="ngo-impact-tag">

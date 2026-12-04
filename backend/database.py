@@ -1,10 +1,12 @@
 import json
 import random
+import secrets
 import sqlite3
 import time
 from pathlib import Path
 from typing import Any, Optional
 
+from emailer import send_otp_email_async
 from supabase_db import (
     check_supabase_status,
     delete_rows as sb_delete_rows,
@@ -256,6 +258,7 @@ def _load_ngo_address_lookup() -> tuple[dict[int, str], dict[str, str]]:
 _OWNERSHIP_KEY = "replate_ownership_v1"
 _DISMISSED_KEY = "replate_dismissed_v1"
 _CAPACITIES_KEY = "replate_ngo_capacities_v1"
+_VERIFICATIONS_KEY = "replate_email_verifications_v1"
 
 _DONATION_OWNER_KEYS = (
     "donorEmail",
@@ -620,14 +623,66 @@ def clear_notifications(role: str = "All", email: str = "") -> int:
 
 # ---------------- SHARED NOTIFICATION TRIGGERS ----------------
 
+def _resolve_volunteer_name(updated: dict[str, Any]) -> str:
+    explicit = str(updated.get("volunteerName") or "").strip()
+    if explicit:
+        return explicit
+    vol_email = str(updated.get("volunteerEmail") or "").strip().lower()
+    if vol_email:
+        for u in list_users():
+            if str(u.get("email") or "").strip().lower() == vol_email:
+                found = str(u.get("name") or "").strip()
+                if found:
+                    return found
+        return vol_email.split("@")[0]
+    return "RE:PLATE Volunteer"
+
+
+def _resolve_role_email(updated: dict[str, Any], role: str) -> str:
+    if role == "Donor":
+        direct = str(updated.get("donorEmail") or "").strip().lower()
+        if direct:
+            return direct
+        org_key = str(updated.get("donorOrg") or "").strip().lower()
+        if org_key:
+            for u in list_users():
+                if str(u.get("role") or "").strip().lower() != "donor":
+                    continue
+                rd = u.get("roleDetails") or {}
+                candidates = {
+                    str(u.get("name") or "").strip().lower(),
+                    str(rd.get("organizationName") or "").strip().lower(),
+                }
+                if org_key in candidates and u.get("email"):
+                    return str(u["email"]).strip().lower()
+        return ""
+
+    direct = str(updated.get("acceptedByEmail") or updated.get("targetNgoEmail") or "").strip().lower()
+    if direct:
+        return direct
+    ngo_key = str(updated.get("acceptedBy") or updated.get("targetNgo") or "").strip().lower()
+    if ngo_key:
+        for u in list_users():
+            if str(u.get("role") or "").strip().lower() != "ngo":
+                continue
+            rd = u.get("roleDetails") or {}
+            candidates = {
+                str(u.get("name") or "").strip().lower(),
+                str(rd.get("ngoName") or "").strip().lower(),
+            }
+            if ngo_key in candidates and u.get("email"):
+                return str(u["email"]).strip().lower()
+    return ""
+
+
 def _emit_donation_notifications(
     donation_id: int,
     prev_status: Optional[str],
     prev_rejected: bool,
     updated: dict[str, Any],
 ) -> None:
-    donor_email = str(updated.get("donorEmail") or "").strip().lower()
-    ngo_email = str(updated.get("acceptedByEmail") or updated.get("targetNgoEmail") or "").strip().lower()
+    donor_email = _resolve_role_email(updated, "Donor")
+    ngo_email = _resolve_role_email(updated, "NGO")
 
     new_status = updated.get("status")
     if new_status != prev_status:
@@ -655,27 +710,43 @@ def _emit_donation_notifications(
                 notif_type="urgent",
             )
         elif new_status == "Assigned":
+            vol_name = _resolve_volunteer_name(updated)
+            pickup_otp = str(updated.get("pickupOTP") or "").strip()
             create_notification(
                 target_role="Donor",
                 title="🚴 Volunteer Assigned for Pickup",
-                message=f"Volunteer is on the way for {food}. Share Pickup OTP: {updated.get('pickupOTP')}",
+                message=f"Volunteer {vol_name} is on the way for {food}. Share Pickup OTP: {pickup_otp}",
                 donation_id=donation_id,
                 notif_type="assigned",
                 target_email=donor_email,
             )
+            if donor_email and pickup_otp:
+                send_otp_email_async(
+                    otp_kind="pickup",
+                    otp_code=pickup_otp,
+                    recipient_email=donor_email,
+                    recipient_name=str(updated.get("donorOrg") or "RE:PLATE Donor"),
+                    volunteer_name=vol_name,
+                    food_name=food,
+                    quantity=qty,
+                    location=loc,
+                    ngo_name=ngo_name,
+                )
             create_notification(
                 target_role="NGO",
                 title="🚚 Volunteer Assigned",
-                message=f"A volunteer is heading to pick up {food} ({qty} plates).",
+                message=f"Volunteer {vol_name} confirmed pickup and is coming to pick up & deliver {food} ({qty} plates) to your NGO.",
                 donation_id=donation_id,
                 notif_type="assigned",
                 target_email=ngo_email,
             )
         elif new_status == "Picked Up":
+            vol_name = _resolve_volunteer_name(updated)
+            delivery_otp = str(updated.get("deliveryOTP") or "").strip()
             create_notification(
                 target_role="Donor",
                 title="📦 Food Picked Up",
-                message=f"{food} ({qty} plates) was picked up and is heading to {ngo_name}.",
+                message=f"{food} ({qty} plates) was picked up by {vol_name} and is heading to {ngo_name}.",
                 donation_id=donation_id,
                 notif_type="picked_up",
                 target_email=donor_email,
@@ -683,11 +754,23 @@ def _emit_donation_notifications(
             create_notification(
                 target_role="NGO",
                 title="📦 Food En Route to Your NGO",
-                message=f"{food} picked up! Keep Delivery OTP ready: {updated.get('deliveryOTP')}",
+                message=f"{food} picked up by {vol_name}! Keep Delivery OTP ready: {delivery_otp}",
                 donation_id=donation_id,
                 notif_type="picked_up",
                 target_email=ngo_email,
             )
+            if ngo_email and delivery_otp:
+                send_otp_email_async(
+                    otp_kind="delivery",
+                    otp_code=delivery_otp,
+                    recipient_email=ngo_email,
+                    recipient_name=ngo_name,
+                    volunteer_name=vol_name,
+                    food_name=food,
+                    quantity=qty,
+                    location=ngo_addr or loc,
+                    ngo_name=ngo_name,
+                )
         elif new_status == "Delivered":
             create_notification(
                 target_role="Donor",
@@ -1300,6 +1383,98 @@ def delete_ngo_request(req_id: int) -> bool:
     with _connect() as conn:
         cur = conn.execute("DELETE FROM ngo_requests WHERE id = ?", (req_id,))
         return cur.rowcount > 0
+
+
+# ---------------- EMAIL VERIFICATION TOKENS ----------------
+
+_VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000
+
+
+def _load_verifications() -> dict[str, Any]:
+    data = _get_json_setting(_VERIFICATIONS_KEY, {})
+    return {
+        "tokens": data.get("tokens") if isinstance(data.get("tokens"), dict) else {},
+        "verifiedEmails": data.get("verifiedEmails")
+        if isinstance(data.get("verifiedEmails"), dict)
+        else {},
+    }
+
+
+def create_email_verification_token(
+    email: str, name: str = "", role: str = "Donor"
+) -> dict[str, Any]:
+    clean_email = (email or "").strip().lower()
+    if not clean_email:
+        raise ValueError("Email is required.")
+
+    now_ms = int(time.time() * 1000)
+    data = _load_verifications()
+
+    # Keep only active unexpired tokens
+    active_tokens = {
+        tok: rec
+        for tok, rec in data["tokens"].items()
+        if isinstance(rec, dict) and int(rec.get("expiresAt", 0)) > now_ms
+    }
+
+    token = secrets.token_urlsafe(32)
+    record = {
+        "token": token,
+        "email": clean_email,
+        "name": (name or clean_email.split("@")[0]).strip(),
+        "role": (role or "Donor").strip(),
+        "verified": False,
+        "createdAt": now_ms,
+        "expiresAt": now_ms + _VERIFICATION_TTL_MS,
+    }
+    active_tokens[token] = record
+    data["tokens"] = active_tokens
+    _set_json_setting(_VERIFICATIONS_KEY, data)
+    return record
+
+
+def verify_email_token(token: str) -> dict[str, Any]:
+    clean_token = (token or "").strip()
+    if not clean_token:
+        return {"ok": False, "reason": "invalid"}
+
+    now_ms = int(time.time() * 1000)
+    data = _load_verifications()
+    rec = data["tokens"].get(clean_token)
+    if not isinstance(rec, dict):
+        return {"ok": False, "reason": "invalid"}
+
+    if int(rec.get("expiresAt", 0)) < now_ms:
+        return {"ok": False, "reason": "expired"}
+
+    clean_email = str(rec.get("email") or "").strip().lower()
+    role = str(rec.get("role") or "Donor").strip()
+    name = str(rec.get("name") or "").strip()
+
+    rec["verified"] = True
+    rec["verifiedAt"] = now_ms
+    data["tokens"][clean_token] = rec
+    data["verifiedEmails"][clean_email] = {
+        "email": clean_email,
+        "role": role,
+        "name": name,
+        "verifiedAt": now_ms,
+    }
+    _set_json_setting(_VERIFICATIONS_KEY, data)
+    return {
+        "ok": True,
+        "email": clean_email,
+        "name": name,
+        "role": role,
+    }
+
+
+def is_email_verified_in_backend(email: str) -> bool:
+    clean_email = (email or "").strip().lower()
+    if not clean_email:
+        return False
+    data = _load_verifications()
+    return clean_email in data["verifiedEmails"]
 
 
 # ---------------- DB STATUS & MIGRATION ----------------
