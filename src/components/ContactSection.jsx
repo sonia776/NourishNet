@@ -110,7 +110,30 @@ function ContactSection({ language = 'en' }) {
         // Backend offline or waking up — continue to FormSubmit relay below
       }
 
-      // 2. Client-side FormSubmit relay to NourishNet123@gmail.com if backend email wasn't sent
+      // 2. Same-origin Vercel Serverless mailer (allows Gmail SMTP port 465 & Resend)
+      if (!emailDelivered) {
+        try {
+          const vRes = await fetchWithTimeout(
+            '/api/send-contact',
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload)
+            },
+            10000
+          )
+          if (vRes.ok) {
+            const vData = await vRes.json()
+            if (vData?.emailSent) {
+              emailDelivered = true
+            }
+          }
+        } catch {
+          // Non-blocking fallback (e.g. local Vite dev where /api serverless isn't mounted)
+        }
+      }
+
+      // 3. Client-side FormSubmit relay as final backup if neither Render nor Vercel sent email
       if (!emailDelivered) {
         try {
           const fsRes = await fetchWithTimeout(
