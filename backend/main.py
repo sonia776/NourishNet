@@ -321,18 +321,11 @@ def api_submit_contact(payload: ContactMessageRequest):
         role=payload.role,
         message=payload.message,
     )
-    notif = create_notification(
-        target_role="All",
-        title=f"📩 Contact Message from {payload.name.strip()}",
-        message=f"{payload.email.strip()} ({payload.role}): {payload.message.strip()[:160]}",
-        notif_type="info",
-    )
     email_sent, delivery_mode = _send_contact_gmail_smtp(payload)
     return {
         "ok": True,
         "emailSent": email_sent,
         "deliveryMode": delivery_mode,
-        "notification": notif,
     }
 
 
@@ -500,16 +493,16 @@ def api_list_notifications(role: str = "All", email: str = "", since: int = 0):
 
 
 @app.post("/api/notifications/{notif_id}/read")
-def api_mark_notification_read(notif_id: int):
-    updated = mark_notification_read(notif_id)
+def api_mark_notification_read(notif_id: int, email: str = ""):
+    updated = mark_notification_read(notif_id, email=email)
     if not updated:
         raise HTTPException(status_code=404, detail="Notification not found.")
     return {"ok": True}
 
 
 @app.post("/api/notifications/read-all")
-def api_mark_all_notifications_read(role: str = "All"):
-    count = mark_all_notifications_read(role=role)
+def api_mark_all_notifications_read(role: str = "All", email: str = ""):
+    count = mark_all_notifications_read(role=role, email=email)
     return {"markedRead": count}
 
 

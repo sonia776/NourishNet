@@ -1,5 +1,6 @@
 import json
 import random
+import re
 import secrets
 import sqlite3
 import time
@@ -257,6 +258,7 @@ def _load_ngo_address_lookup() -> tuple[dict[int, str], dict[str, str]]:
 
 _OWNERSHIP_KEY = "replate_ownership_v1"
 _DISMISSED_KEY = "replate_dismissed_v1"
+_READ_NOTIFS_KEY = "replate_read_notifs_v1"
 _CAPACITIES_KEY = "replate_ngo_capacities_v1"
 _VERIFICATIONS_KEY = "replate_email_verifications_v1"
 
@@ -432,13 +434,34 @@ def _load_active_item_states() -> tuple[dict[int, dict[str, Any]], dict[int, str
     return don_map, req_map
 
 
+_OPEN_MARKETPLACE_TITLES = (
+    "New Food Donation Available",
+    "New Pickup Ready",
+    "NGO Food Requirement Posted",
+)
+
+
+def _strip_otp_from_text(text: str) -> str:
+    cleaned = re.sub(
+        r"\s*(Share Pickup OTP|Keep Delivery OTP ready)\s*:?\s*\d{3,6}\.?",
+        "",
+        text or "",
+        flags=re.IGNORECASE,
+    ).strip()
+    return cleaned or (text or "")
+
+
 def list_notifications(
     role: str = "All",
     limit: int = 50,
     email: str = "",
     since: int = 0,
 ) -> dict[str, Any]:
-    fetch_limit = max(limit, 120)
+    email_key = (email or "").strip().lower()
+    if not email_key:
+        return {"notifications": [], "unreadCount": 0}
+
+    fetch_limit = max(limit, 200)
     if is_supabase_configured():
         params: dict[str, Any] = {
             "select": "*",
@@ -446,7 +469,7 @@ def list_notifications(
             "limit": str(fetch_limit),
         }
         if role and role.lower() != "all":
-            params["targetRole"] = f'in.("{role}","All")'
+            params["targetRole"] = f"eq.{role}"
         rows = sb_select_rows("notifications", params)
     else:
         with _connect() as conn:
@@ -457,36 +480,44 @@ def list_notifications(
                 ).fetchall()
             else:
                 raw_rows = conn.execute(
-                    "SELECT * FROM notifications WHERE targetRole IN (?, 'All') ORDER BY createdAt DESC, id DESC LIMIT ?",
+                    "SELECT * FROM notifications WHERE targetRole = ? ORDER BY createdAt DESC, id DESC LIMIT ?",
                     (role, fetch_limit),
                 ).fetchall()
         rows = [dict(r) for r in raw_rows]
 
     ownership = _load_ownership()
-    email_key = (email or "").strip().lower()
-    dismissed_map = _get_json_setting(_DISMISSED_KEY, {}) if email_key else {}
+    dismissed_map = _get_json_setting(_DISMISSED_KEY, {})
     dismissed_ids = {int(x) for x in dismissed_map.get(email_key, [])}
+    read_map = _get_json_setting(_READ_NOTIFS_KEY, {})
+    read_ids = {int(x) for x in read_map.get(email_key, [])}
     don_map, req_map = _load_active_item_states()
 
     items = []
     unread = 0
     for d in rows:
         item = _merge_owner_meta("notifications", dict(d), ownership)
-        item["isRead"] = bool(item.get("isRead"))
-        item_email = str(item.get("targetEmail") or "").strip().lower()
         nid = int(item.get("id") or 0)
         did = item.get("donationId")
         target_role = str(item.get("targetRole") or "")
         title = str(item.get("title") or "")
+        item_email = str(item.get("targetEmail") or "").strip().lower()
 
-        if email_key:
-            if nid in dismissed_ids:
-                continue
-            if item_email and item_email != email_key:
-                continue
+        # Never show Contact Us or global 'All' broadcasts in user notification bells
+        if target_role.lower() == "all" or "Contact Message" in title:
+            continue
 
-        # For untargeted marketplace broadcasts, only show alerts tied to live active items
-        if not item_email and did is not None:
+        if nid in dismissed_ids:
+            continue
+
+        is_open_marketplace = (not item_email) and any(
+            marker in title for marker in _OPEN_MARKETPLACE_TITLES
+        )
+
+        # Enforce strict per-email isolation for all personal donation/NGO/volunteer notifications
+        if not is_open_marketplace:
+            if not item_email or item_email != email_key:
+                continue
+        elif did is not None:
             try:
                 did_int = int(did)
             except (TypeError, ValueError):
@@ -505,6 +536,9 @@ def list_notifications(
                     if req_map.get(did_int) != "Open":
                         continue
 
+        item["message"] = _strip_otp_from_text(str(item.get("message") or ""))
+        item["isRead"] = bool(item.get("isRead")) or (nid in read_ids)
+
         if not item["isRead"]:
             unread += 1
         items.append(item)
@@ -514,23 +548,67 @@ def list_notifications(
     return {"notifications": items, "unreadCount": unread}
 
 
-def mark_notification_read(notif_id: int) -> bool:
+def _add_read_ids(email: str, ids: list[int]) -> None:
+    email_key = (email or "").strip().lower()
+    if not email_key or not ids:
+        return
+    read_map = _get_json_setting(_READ_NOTIFS_KEY, {})
+    existing = list(read_map.get(email_key, []))
+    seen = set(existing)
+    for nid in ids:
+        if nid not in seen:
+            existing.append(nid)
+            seen.add(nid)
+    read_map[email_key] = existing[-500:]
+    _set_json_setting(_READ_NOTIFS_KEY, read_map)
+
+
+def mark_notification_read(notif_id: int, email: str = "") -> bool:
+    email_key = (email or "").strip().lower()
+    if email_key:
+        _add_read_ids(email_key, [int(notif_id)])
+        ownership = _load_ownership()
+        meta_email = str(
+            ownership.get("notifications", {}).get(str(notif_id), {}).get("targetEmail") or ""
+        ).strip().lower()
+        # Do not mutate global DB isRead for shared marketplace alerts owned by other accounts
+        if not meta_email or meta_email != email_key:
+            return True
+
     if is_supabase_configured():
         rows = sb_patch_rows("notifications", {"id": f"eq.{notif_id}"}, {"isRead": True})
-        return len(rows) > 0
+        return len(rows) > 0 or bool(email_key)
 
     with _connect() as conn:
         cur = conn.execute(
             "UPDATE notifications SET isRead = 1 WHERE id = ?", (notif_id,)
         )
-        return cur.rowcount > 0
+        return cur.rowcount > 0 or bool(email_key)
 
 
-def mark_all_notifications_read(role: str = "All") -> int:
+def mark_all_notifications_read(role: str = "All", email: str = "") -> int:
+    email_key = (email or "").strip().lower()
+    if email_key:
+        visible = list_notifications(role=role, limit=500, email=email_key).get("notifications", [])
+        ids_to_mark = [int(n["id"]) for n in visible if n.get("id") is not None]
+        _add_read_ids(email_key, ids_to_mark)
+        ownership = _load_ownership()
+        for nid in ids_to_mark:
+            meta_email = str(
+                ownership.get("notifications", {}).get(str(nid), {}).get("targetEmail") or ""
+            ).strip().lower()
+            if meta_email == email_key:
+                if is_supabase_configured():
+                    sb_patch_rows("notifications", {"id": f"eq.{nid}"}, {"isRead": True})
+                else:
+                    with _connect() as conn:
+                        conn.execute("UPDATE notifications SET isRead = 1 WHERE id = ?", (nid,))
+        return len(ids_to_mark)
+
     if is_supabase_configured():
         filters = {"isRead": "eq.false"}
         if role and role.lower() != "all":
-            filters["targetRole"] = f'in.("{role}","All")'
+            filters["targetRole"] = f"eq.{role}"
         rows = sb_patch_rows("notifications", filters, {"isRead": True})
         return len(rows)
 
@@ -539,7 +617,7 @@ def mark_all_notifications_read(role: str = "All") -> int:
             cur = conn.execute("UPDATE notifications SET isRead = 1 WHERE isRead = 0")
         else:
             cur = conn.execute(
-                "UPDATE notifications SET isRead = 1 WHERE isRead = 0 AND targetRole IN (?, 'All')",
+                "UPDATE notifications SET isRead = 1 WHERE isRead = 0 AND targetRole = ?",
                 (role,),
             )
         return cur.rowcount
@@ -715,7 +793,7 @@ def _emit_donation_notifications(
             create_notification(
                 target_role="Donor",
                 title="🚴 Volunteer Assigned for Pickup",
-                message=f"Volunteer {vol_name} is on the way for {food}. Share Pickup OTP: {pickup_otp}",
+                message=f"Volunteer {vol_name} accepted pickup for your {food} ({qty} plates) and is on the way to {ngo_name}.",
                 donation_id=donation_id,
                 notif_type="assigned",
                 target_email=donor_email,
@@ -746,7 +824,7 @@ def _emit_donation_notifications(
             create_notification(
                 target_role="Donor",
                 title="📦 Food Picked Up",
-                message=f"{food} ({qty} plates) was picked up by {vol_name} and is heading to {ngo_name}.",
+                message=f"{food} ({qty} plates) was picked up by Volunteer {vol_name} and is heading to {ngo_name}.",
                 donation_id=donation_id,
                 notif_type="picked_up",
                 target_email=donor_email,
@@ -754,7 +832,7 @@ def _emit_donation_notifications(
             create_notification(
                 target_role="NGO",
                 title="📦 Food En Route to Your NGO",
-                message=f"{food} picked up by {vol_name}! Keep Delivery OTP ready: {delivery_otp}",
+                message=f"{food} ({qty} plates) picked up by Volunteer {vol_name} and is on the way to {ngo_name}.",
                 donation_id=donation_id,
                 notif_type="picked_up",
                 target_email=ngo_email,
@@ -958,6 +1036,16 @@ def create_donation(payload: dict[str, Any]) -> dict[str, Any]:
         ownership,
     )
     target_ngo_email = str(created.get("targetNgoEmail") or "").strip().lower()
+    donor_email = str(created.get("donorEmail") or "").strip().lower()
+    if donor_email:
+        create_notification(
+            target_role="Donor",
+            title="🍱 Food Donation Published",
+            message=f"You donated {created['foodName']} ({created['quantity']} plates) from {created['location']}.",
+            donation_id=created["id"],
+            notif_type="info",
+            target_email=donor_email,
+        )
     create_notification(
         target_role="NGO",
         title="🍱 New Food Donation Available",

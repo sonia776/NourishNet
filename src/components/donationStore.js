@@ -9,6 +9,7 @@ const CAPACITY_KEY = 'replate-ngo-capacity'
 const NOTIFS_KEY = 'replate-notifications'
 const NOTIFIED_IDS_KEY = 'replate-browser-notified-ids'
 const DISMISSED_PREFIX = 'replate-dismissed-notifs:'
+const READ_PREFIX = 'replate-read-notifs:'
 const NGO_REQUESTS_KEY = 'replate-ngo-requests'
 const DEFAULT_CAPACITY = 100
 
@@ -108,6 +109,23 @@ function addDismissedIds(email, ids) {
   save(getDismissedKey(email), Array.from(existing).slice(-500))
 }
 
+function getReadKey(email) {
+  const clean = (email || '').trim().toLowerCase()
+  return clean ? `${READ_PREFIX}${clean}` : `${READ_PREFIX}anon`
+}
+
+function getReadSet(email) {
+  const arr = read(getReadKey(email), [])
+  return new Set(Array.isArray(arr) ? arr.map((id) => Number(id)) : [])
+}
+
+function addReadIds(email, ids) {
+  if (!ids?.length) return
+  const existing = getReadSet(email)
+  ids.forEach((id) => existing.add(Number(id)))
+  save(getReadKey(email), Array.from(existing).slice(-500))
+}
+
 export function matchesOwner(recordEmail, recordUid, profile) {
   const userEmail = (profile?.email || '').trim().toLowerCase()
   const userUid = (profile?.uid || '').trim()
@@ -181,7 +199,9 @@ export async function refreshFromBackend(roleOverride) {
     const [donRes, capRes, notifRes, reqRes] = await Promise.all([
       fetch(`${API_BASE}/api/donations`),
       fetch(capUrl),
-      fetch(`${API_BASE}/api/notifications?${notifParams.toString()}`),
+      activeUserEmail
+        ? fetch(`${API_BASE}/api/notifications?${notifParams.toString()}`)
+        : Promise.resolve(null),
       fetch(`${API_BASE}/api/ngo-requests`)
     ])
 
@@ -226,13 +246,25 @@ export async function refreshFromBackend(roleOverride) {
       }
     }
 
-    if (notifRes.ok) {
+    if (!activeUserEmail) {
+      notifications = []
+      save(NOTIFS_KEY, [])
+    } else if (notifRes && notifRes.ok) {
       const notifData = await notifRes.json()
       if (Array.isArray(notifData.notifications)) {
         const dismissedSet = getDismissedSet(activeUserEmail)
-        const visibleNotifs = notifData.notifications.filter(
-          (n) => !dismissedSet.has(Number(n.id))
-        )
+        const readSet = getReadSet(activeUserEmail)
+        const visibleNotifs = notifData.notifications
+          .filter(
+            (n) =>
+              !dismissedSet.has(Number(n.id)) &&
+              String(n.targetRole || '').toLowerCase() !== 'all' &&
+              !String(n.title || '').includes('Contact Message')
+          )
+          .map((n) => ({
+            ...n,
+            isRead: Boolean(n.isRead) || readSet.has(Number(n.id))
+          }))
 
         const baselineKey = `${roleToFetch}:${activeUserEmail || 'anon'}`
         const wasRoleInitialized = initializedNotifRoles.has(baselineKey)
@@ -391,24 +423,32 @@ export function deleteNgoRequest(id) {
 }
 
 export async function markNotificationRead(id) {
+  addReadIds(activeUserEmail, [id])
   notifications = notifications.map((n) => (n.id === id ? { ...n, isRead: true } : n))
   save(NOTIFS_KEY, notifications)
   emit()
 
   try {
-    await fetch(`${API_BASE}/api/notifications/${id}/read`, { method: 'POST' })
+    const qs = activeUserEmail ? `?email=${encodeURIComponent(activeUserEmail)}` : ''
+    await fetch(`${API_BASE}/api/notifications/${id}/read${qs}`, { method: 'POST' })
   } catch {
     // Offline fallback
   }
 }
 
 export async function markAllNotificationsRead(role = 'All') {
+  addReadIds(
+    activeUserEmail,
+    notifications.map((n) => n.id)
+  )
   notifications = notifications.map((n) => ({ ...n, isRead: true }))
   save(NOTIFS_KEY, notifications)
   emit()
 
   try {
-    await fetch(`${API_BASE}/api/notifications/read-all?role=${encodeURIComponent(role)}`, {
+    const params = new URLSearchParams({ role })
+    if (activeUserEmail) params.set('email', activeUserEmail)
+    await fetch(`${API_BASE}/api/notifications/read-all?${params.toString()}`, {
       method: 'POST'
     })
   } catch {
