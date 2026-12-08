@@ -77,10 +77,21 @@ const sendBrandedVerification = async (
   const continueUrl = `${origin}/?verified=1&role=${encodeURIComponent(
     selectedRole
   )}&verifiedEmail=${encodeURIComponent(emailAddress)}`;
-  await sendEmailVerification(firebaseUser, {
-    url: continueUrl,
-    handleCodeInApp: false,
-  });
+  try {
+    await sendEmailVerification(firebaseUser, {
+      url: continueUrl,
+      handleCodeInApp: false,
+    });
+  } catch (err) {
+    if (
+      err?.code === "auth/unauthorized-continue-uri" ||
+      err?.code === "auth/invalid-continue-uri"
+    ) {
+      await sendEmailVerification(firebaseUser);
+    } else {
+      throw err;
+    }
+  }
   return { mode: "firebase" };
 };
 
