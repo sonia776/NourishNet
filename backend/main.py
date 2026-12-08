@@ -35,13 +35,19 @@ from database import (
     mark_all_notifications_read,
     mark_notification_read,
     migrate_sqlite_to_supabase,
+    save_contact_message,
     set_capacity,
     update_donation,
     update_ngo_request,
     upsert_user,
     verify_email_token,
 )
-from emailer import is_smtp_configured, send_gmail_smtp, send_verification_email
+from emailer import (
+    is_resend_configured,
+    is_smtp_configured,
+    send_gmail_smtp,
+    send_verification_email,
+)
 from matching import match_ngos_for_donation, recommend_donations_for_ngo
 from route_optimizer import compute_pickup_delivery_preview, optimize_pickup_routes
 from supabase_db import is_supabase_configured
@@ -252,6 +258,7 @@ def health_check():
         "yoloEngine": "YOLOv8n (ONNX) + OpenCV",
         "database": "Supabase Postgres" if is_supabase_configured() else "SQLite (replate.db)",
         "supabaseConfigured": is_supabase_configured(),
+        "resendConfigured": is_resend_configured(),
         "smtpConfigured": is_smtp_configured(),
         "geminiConfigured": bool(GEMINI_API_KEY and GEMINI_API_KEY != "your_gemini_api_key_here"),
     }
@@ -308,6 +315,12 @@ def api_verification_status(email: str = ""):
 
 @app.post("/api/contact")
 def api_submit_contact(payload: ContactMessageRequest):
+    save_contact_message(
+        name=payload.name,
+        email=payload.email,
+        role=payload.role,
+        message=payload.message,
+    )
     notif = create_notification(
         target_role="All",
         title=f"📩 Contact Message from {payload.name.strip()}",

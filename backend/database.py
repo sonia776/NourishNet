@@ -1477,6 +1477,28 @@ def is_email_verified_in_backend(email: str) -> bool:
     return clean_email in data["verifiedEmails"]
 
 
+# ---------------- CONTACT MESSAGES ----------------
+
+_CONTACT_MESSAGES_KEY = "replate_contact_messages_v1"
+
+
+def save_contact_message(
+    *, name: str, email: str, role: str, message: str
+) -> dict[str, Any]:
+    existing = _get_json_setting(_CONTACT_MESSAGES_KEY, [])
+    entry = {
+        "id": int(time.time() * 1000),
+        "name": (name or "").strip(),
+        "email": (email or "").strip().lower(),
+        "role": (role or "general").strip(),
+        "message": (message or "").strip(),
+        "createdAt": int(time.time() * 1000),
+    }
+    updated = [entry, *(existing if isinstance(existing, list) else [])][:200]
+    _set_json_setting(_CONTACT_MESSAGES_KEY, updated)
+    return entry
+
+
 # ---------------- DB STATUS & MIGRATION ----------------
 
 def get_db_status() -> dict[str, Any]:

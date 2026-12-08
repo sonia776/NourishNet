@@ -31,6 +31,8 @@ const LOCAL_PROFILES_KEY = "replate-user-profiles";
 const LOCAL_EMAIL_MAP_KEY = "replate-email-profiles";
 const ACTIVE_SESSION_KEY = "replate-active-session";
 
+let firestoreUnavailable = false;
+
 const checkBackendEmailVerified = async (userEmail) => {
   const clean = (userEmail || "").trim().toLowerCase();
   if (!clean) return false;
@@ -507,23 +509,33 @@ function Auth({ language = "en", onBackHome }) {
     return true;
   };
 
+  const withFirestoreTimeout = (promise, ms = 1200) =>
+    Promise.race([
+      promise,
+      new Promise((_, reject) =>
+        setTimeout(() => reject(new Error("firestore-timeout")), ms)
+      ),
+    ]);
+
   const tryFirestoreRead = async (uid) => {
+    if (firestoreUnavailable) return null;
     try {
-      const snapshot = await getDoc(doc(db, "users", uid));
+      const snapshot = await withFirestoreTimeout(getDoc(doc(db, "users", uid)));
       if (snapshot.exists()) {
         return snapshot.data();
       }
     } catch {
-      // Non-blocking fallback when Firestore rules deny access
+      firestoreUnavailable = true;
     }
     return null;
   };
 
   const tryFirestoreWrite = async (uid, data) => {
+    if (firestoreUnavailable) return;
     try {
-      await setDoc(doc(db, "users", uid), data, { merge: true });
+      await withFirestoreTimeout(setDoc(doc(db, "users", uid), data, { merge: true }));
     } catch {
-      // Non-blocking fallback when Firestore rules deny access
+      firestoreUnavailable = true;
     }
   };
 

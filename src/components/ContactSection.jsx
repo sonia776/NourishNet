@@ -1,10 +1,18 @@
 import { useState } from 'react'
-import { addDoc, collection, serverTimestamp } from 'firebase/firestore'
-import { db } from './firestore.js'
 
 const LOCAL_CONTACT_KEY = 'replate-contact-messages'
 const RECEIVER_EMAIL = 'NourishNet123@gmail.com'
 const API_BASE = (import.meta.env.VITE_AI_API_URL || 'http://localhost:8000').replace(/\/$/, '')
+
+async function fetchWithTimeout(url, options, timeoutMs = 10000) {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    return await fetch(url, { ...options, signal: controller.signal })
+  } finally {
+    clearTimeout(timer)
+  }
+}
 
 const INITIAL_FORM = {
   name: '',
@@ -77,67 +85,67 @@ function ContactSection({ language = 'en' }) {
     }
 
     let emailDelivered = false
-    let firestoreSaved = false
+    let backendSaved = false
 
     try {
-      // 1. Save to Firestore (best-effort)
+      // 1. Save message in backend Supabase DB + send via Resend HTTPS API / Gmail SMTP
       try {
-        await addDoc(collection(db, 'contactMessages'), {
-          ...payload,
-          receiverEmail: RECEIVER_EMAIL,
-          createdAt: serverTimestamp()
-        })
-        firestoreSaved = true
-      } catch {
-        // Non-blocking fallback when Firestore rules or offline block client write
-      }
-
-      // 2. Notify backend + send via Gmail SMTP if SMTP_APP_PASSWORD is configured
-      try {
-        const res = await fetch(`${API_BASE}/api/contact`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
-        })
+        const res = await fetchWithTimeout(
+          `${API_BASE}/api/contact`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          },
+          12000
+        )
         if (res.ok) {
           const data = await res.json()
+          backendSaved = Boolean(data?.ok)
           if (data?.emailSent) {
             emailDelivered = true
           }
         }
       } catch {
-        // Backend offline — will relay directly via FormSubmit below
+        // Backend offline or waking up — continue to FormSubmit relay below
       }
 
-      // 3. Zero-config FormSubmit relay to NourishNet123@gmail.com when Gmail SMTP isn't configured
+      // 2. Client-side FormSubmit relay to NourishNet123@gmail.com if backend email wasn't sent
       if (!emailDelivered) {
         try {
-          const fsRes = await fetch(`https://formsubmit.co/ajax/${RECEIVER_EMAIL}`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Accept: 'application/json'
+          const fsRes = await fetchWithTimeout(
+            `https://formsubmit.co/ajax/${RECEIVER_EMAIL}`,
+            {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Accept: 'application/json'
+              },
+              body: JSON.stringify({
+                name: payload.name,
+                email: payload.email,
+                role: payload.role,
+                message: payload.message,
+                _replyto: payload.email,
+                _subject: `[RE:PLATE Contact] New message from ${payload.name} (${payload.role})`,
+                _template: 'table',
+                _captcha: 'false'
+              })
             },
-            body: JSON.stringify({
-              name: payload.name,
-              email: payload.email,
-              role: payload.role,
-              message: payload.message,
-              _replyto: payload.email,
-              _subject: `[RE:PLATE Contact] New message from ${payload.name} (${payload.role})`,
-              _template: 'table',
-              _captcha: 'false'
-            })
-          })
+            8000
+          )
           if (fsRes.ok) {
-            emailDelivered = true
+            const fsData = await fsRes.json().catch(() => ({}))
+            if (fsData?.success === true || fsData?.success === 'true') {
+              emailDelivered = true
+            }
           }
         } catch {
           // Network/offline fallback below
         }
       }
 
-      if (emailDelivered || firestoreSaved) {
+      if (emailDelivered || backendSaved) {
         setSubmittedNotice(
           hindi
             ? 'दिल से धन्यवाद! 🌿 आपका संदेश RE:PLATE टीम तक पहुँच गया है — हम जल्द ही आपसे संपर्क करेंगे!'

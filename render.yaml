@@ -20,6 +20,10 @@ services:
         value: https://.*\.vercel\.app
       - key: CONTACT_RECEIVER_EMAIL
         value: NourishNet123@gmail.com
+      - key: RESEND_API_KEY
+        sync: false
+      - key: RESEND_FROM_EMAIL
+        value: onboarding@resend.dev
       - key: SMTP_USER
         sync: false
       - key: SMTP_APP_PASSWORD

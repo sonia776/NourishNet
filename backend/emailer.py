@@ -7,6 +7,7 @@ from email.message import EmailMessage
 from pathlib import Path
 from typing import Optional
 
+import httpx
 from dotenv import load_dotenv
 
 ENV_PATH = Path(__file__).resolve().parent / ".env"
@@ -15,6 +16,18 @@ ENV_PATH = Path(__file__).resolve().parent / ".env"
 def _load_env() -> None:
     load_dotenv(ENV_PATH)
     load_dotenv()
+
+
+def get_resend_config() -> tuple[str, str]:
+    _load_env()
+    api_key = os.getenv("RESEND_API_KEY", "").strip()
+    from_email = os.getenv("RESEND_FROM_EMAIL", "").strip() or "onboarding@resend.dev"
+    return api_key, from_email
+
+
+def is_resend_configured() -> bool:
+    api_key, _ = get_resend_config()
+    return bool(api_key and api_key != "your_resend_api_key_here")
 
 
 def get_smtp_credentials() -> tuple[str, str]:
@@ -37,6 +50,47 @@ def is_smtp_configured() -> bool:
     )
 
 
+def send_via_resend(
+    to_email: str,
+    subject: str,
+    text_body: str,
+    html_body: Optional[str] = None,
+    reply_to: Optional[str] = None,
+    from_label: str = "RE:PLATE Food Rescue",
+) -> tuple[bool, str]:
+    api_key, from_email = get_resend_config()
+    if not api_key or api_key == "your_resend_api_key_here":
+        return False, "resend_not_configured"
+
+    sender = from_email if "<" in from_email else f"{from_label} <{from_email}>"
+    payload: dict[str, object] = {
+        "from": sender,
+        "to": [to_email.strip()],
+        "subject": subject,
+        "text": text_body,
+    }
+    if html_body:
+        payload["html"] = html_body
+    if reply_to:
+        payload["reply_to"] = reply_to.strip()
+
+    try:
+        res = httpx.post(
+            "https://api.resend.com/emails",
+            headers={
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json",
+            },
+            json=payload,
+            timeout=10.0,
+        )
+        if 200 <= res.status_code < 300:
+            return True, "resend_api"
+        return False, f"resend_http_{res.status_code}"
+    except Exception as exc:
+        return False, f"resend_error:{type(exc).__name__}"
+
+
 def send_gmail_smtp(
     to_email: str,
     subject: str,
@@ -48,6 +102,18 @@ def send_gmail_smtp(
     recipient = (to_email or "").strip()
     if not recipient or "@" not in recipient:
         return False, "invalid_recipient"
+
+    if is_resend_configured():
+        ok, mode = send_via_resend(
+            to_email=recipient,
+            subject=subject,
+            text_body=text_body,
+            html_body=html_body,
+            reply_to=reply_to,
+            from_label=from_label,
+        )
+        if ok:
+            return True, mode
 
     smtp_user, smtp_password = get_smtp_credentials()
     if not smtp_password or smtp_password == "your_16_char_gmail_app_password_here":
@@ -64,8 +130,9 @@ def send_gmail_smtp(
     if html_body:
         msg.add_alternative(html_body, subtype="html")
 
+    smtp_timeout = 3 if os.getenv("RENDER") else 12
     try:
-        with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=15) as server:
+        with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=smtp_timeout) as server:
             server.login(smtp_user, smtp_password)
             server.send_message(msg)
         return True, "gmail_smtp"
