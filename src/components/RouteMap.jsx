@@ -46,7 +46,6 @@ function InteractiveLeafletMap({ origin, pickupStops, deliveryStops, viewMode, h
   const containerRef = useRef(null)
   const mapRef = useRef(null)
   const layerGroupRef = useRef(null)
-  const [roadEngine, setRoadEngine] = useState('loading')
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return
@@ -76,7 +75,6 @@ function InteractiveLeafletMap({ origin, pickupStops, deliveryStops, viewMode, h
 
     const controller = new AbortController()
     group.clearLayers()
-    setRoadEngine('loading')
 
     const showPickup = viewMode === 'combined' || viewMode === 'pickup'
     const showDelivery = (viewMode === 'combined' || viewMode === 'delivery') && deliveryStops.length > 0
@@ -144,8 +142,6 @@ function InteractiveLeafletMap({ origin, pickupStops, deliveryStops, viewMode, h
     }
 
     const drawPolylines = async () => {
-      let usedOsrm = false
-
       if (showPickup && pickupStops.length > 0) {
         const pickupWaypoints = [
           { lat: origin.lat, lng: origin.lng },
@@ -154,7 +150,6 @@ function InteractiveLeafletMap({ origin, pickupStops, deliveryStops, viewMode, h
         const roadPts = await fetchOsrmRoadCoords(pickupWaypoints, controller.signal)
         if (controller.signal.aborted) return
         if (roadPts) {
-          usedOsrm = true
           L.polyline(roadPts, { color: '#e67e22', weight: 5, opacity: 0.9 }).addTo(group)
         } else {
           L.polyline(
@@ -173,7 +168,6 @@ function InteractiveLeafletMap({ origin, pickupStops, deliveryStops, viewMode, h
         const roadPts = await fetchOsrmRoadCoords(deliveryWaypoints, controller.signal)
         if (controller.signal.aborted) return
         if (roadPts) {
-          usedOsrm = true
           L.polyline(roadPts, { color: '#1f6b3f', weight: 5, opacity: 0.92 }).addTo(group)
         } else {
           L.polyline(
@@ -181,10 +175,6 @@ function InteractiveLeafletMap({ origin, pickupStops, deliveryStops, viewMode, h
             { color: '#1f6b3f', weight: 4, dashArray: '8 6', opacity: 0.88 }
           ).addTo(group)
         }
-      }
-
-      if (!controller.signal.aborted) {
-        setRoadEngine(usedOsrm ? 'osrm' : 'direct')
       }
     }
 
@@ -204,13 +194,6 @@ function InteractiveLeafletMap({ origin, pickupStops, deliveryStops, viewMode, h
           <span>🟠 {t('Common Pickup Route (P1, P2...)', 'पिकअप रूट (P1, P2...)')}</span>
           <span>🟢 {t('Common Delivery Route (D1, D2...)', 'डिलीवरी रूट (D1, D2...)')}</span>
         </div>
-        <span className="route-engine-tag">
-          {roadEngine === 'osrm'
-            ? `🛣️ ${t('Live Road Directions (OSRM + OSM)', 'लाइव सड़क मार्ग (OSRM + OSM)')}`
-            : roadEngine === 'direct'
-              ? `📍 ${t('Estimated Path Preview', 'अनुमानित मार्ग')}`
-              : `⏳ ${t('Loading Road Map...', 'मैप लोड हो रहा है...')}`}
-        </span>
       </div>
     </div>
   )
@@ -228,7 +211,7 @@ function RouteMap({ language = 'en', profile }) {
 
   const donations = useDonations()
   const [originAddress, setOriginAddress] = useState(defaultOrigin)
-  const [maxBatchSize, setMaxBatchSize] = useState(4)
+  const [maxBatchSize, setMaxBatchSize] = useState('3')
   const [routeData, setRouteData] = useState(null)
   const [batchViewModes, setBatchViewModes] = useState({})
   const [loading, setLoading] = useState(false)
@@ -237,13 +220,14 @@ function RouteMap({ language = 'en', profile }) {
   const runOptimization = async () => {
     setLoading(true)
     setError('')
+    const parsedBatch = Math.max(1, Math.min(10, Number(maxBatchSize) || 1))
     try {
       const res = await fetch(`${API_BASE}/api/optimize-route`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           originAddress: originAddress.trim() || 'GL Bajaj, Greater Noida',
-          maxBatchSize: Number(maxBatchSize) || 4
+          maxBatchSize: parsedBatch
         })
       })
       if (!res.ok) {
@@ -283,9 +267,6 @@ function RouteMap({ language = 'en', profile }) {
             )}
           </p>
         </div>
-        {routeData?.solver && (
-          <span className="sync-pill is-online">⚙️ {routeData.solver}</span>
-        )}
       </div>
 
       <section className="extra-panel">
@@ -309,15 +290,15 @@ function RouteMap({ language = 'en', profile }) {
 
           <div className="route-field route-field-sm">
             <label htmlFor="route-batch">{t('Orders per Trip', 'प्रति ट्रिप ऑर्डर')}</label>
-            <select
+            <input
               id="route-batch"
+              type="number"
+              min="1"
+              max="10"
+              placeholder="e.g. 1 or 3"
               value={maxBatchSize}
-              onChange={(e) => setMaxBatchSize(Number(e.target.value))}
-            >
-              <option value={3}>3 {t('orders', 'ऑर्डर')}</option>
-              <option value={4}>4 {t('orders', 'ऑर्डर')}</option>
-              <option value={5}>5 {t('orders', 'ऑर्डर')}</option>
-            </select>
+              onChange={(e) => setMaxBatchSize(e.target.value)}
+            />
           </div>
 
           <button type="submit" disabled={loading}>

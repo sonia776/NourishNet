@@ -392,12 +392,14 @@ function NGO({ language = 'en', profile }) {
                       }`}
                     >
                       {req.status === 'Food Offer Sent'
-                        ? `🍱 ${t('Food Offer Sent — Check Offers Below', 'भोजन प्रस्ताव प्राप्त — नीचे देखें')}`
+                        ? `🍱 ${t(`Food Offer from ${req.acceptedByDonor || 'Donor'} — Check Offers Below`, `${req.acceptedByDonor || 'डोनर'} से भोजन प्रस्ताव — नीचे देखें`)}`
                         : req.status === 'Donor Accepted'
-                          ? `🤝 ${t('Accepted by Donor', 'डोनर ने स्वीकार किया')}`
-                          : req.status === 'Donor Declined'
-                            ? `❌ ${t('Declined by Donor', 'डोनर ने अस्वीकार किया')}`
-                            : `📢 ${t('Waiting for Donor Response', 'डोनर की प्रतीक्षा')}`}
+                          ? `🤝 ${t(`Accepted by ${req.acceptedByDonor || 'Donor'}`, `${req.acceptedByDonor || 'डोनर'} द्वारा स्वीकार`)}`
+                          : req.status === 'NGO Confirmed'
+                            ? `✅ ${t(`Confirmed with ${req.acceptedByDonor || 'Donor'}`, `${req.acceptedByDonor || 'डोनर'} के साथ कन्फर्म`)}`
+                            : req.status === 'Donor Declined'
+                              ? `❌ ${t(`Declined by ${req.acceptedByDonor || 'Donor'}`, `${req.acceptedByDonor || 'डोनर'} द्वारा अस्वीकार`)}`
+                              : `📢 ${t('Waiting for Donor Response', 'डोनर की प्रतीक्षा')}`}
                     </span>
                     <span className="badge-pill">{req.dietary}</span>
                     <span className="badge-pill badge-neutral">{req.category}</span>
@@ -409,10 +411,10 @@ function NGO({ language = 'en', profile }) {
                   )}
                   {req.contactPhone && <p className="food-meta">📱 {req.contactPhone}</p>}
                   {req.notes && <p className="food-meta">📝 {req.notes}</p>}
-                  {req.acceptedByDonor && (
+                  {(req.acceptedByDonor || ['Donor Accepted', 'Food Offer Sent', 'NGO Confirmed', 'Delivered'].includes(req.status)) && (
                     <p className="ngo-impact-tag">
-                      🏠 {req.status === 'Donor Declined' ? t('Declined by', 'अस्वीकारकर्ता') : t('Accepted by', 'स्वीकारकर्ता')}:{' '}
-                      <strong>{req.acceptedByDonor}</strong>
+                      🏠 {req.status === 'Donor Declined' ? t('Declined by Donor', 'अस्वीकार करने वाला डोनर') : t('Accepted by Donor', 'स्वीकार करने वाला डोनर')}:{' '}
+                      <strong>{req.acceptedByDonor || t('Partner Donor', 'सहयोगी डोनर')}</strong>
                     </p>
                   )}
                   <button
@@ -561,6 +563,7 @@ function NGO({ language = 'en', profile }) {
                 ✕
               </button>
               <h3>{item.foodName}</h3>
+              <p className="food-meta">🏠 {t('From Donor', 'डोनर')}: <strong>{item.donorOrg || item.donorEmail || t('RE:PLATE Donor', 'RE:PLATE डोनर')}</strong></p>
               <p>{item.quantity} {t('plates', 'प्लेट')} · 📍 {item.location}</p>
               <p className={`ngo-status ${item.status.replace(' ', '-').toLowerCase()}`}>
                 {t('Status', 'स्थिति')}: <strong>{statusText[item.status]}</strong>

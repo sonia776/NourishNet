@@ -359,7 +359,7 @@ def optimize_pickup_routes(
                 break
 
     # Batch into groups of 3-4 pickups
-    batch_size = max(1, min(6, int(max_batch_size)))
+    batch_size = max(1, min(10, int(max_batch_size)))
     raw_batches = [
         candidates[i : i + batch_size] for i in range(0, len(candidates), batch_size)
     ]

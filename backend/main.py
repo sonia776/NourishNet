@@ -145,7 +145,7 @@ class CapacityPayload(BaseModel):
 
 class RouteOptimizeRequest(BaseModel):
     originAddress: str = "NGO Distribution Hub"
-    maxBatchSize: int = Field(default=4, ge=1, le=6)
+    maxBatchSize: int = Field(default=4, ge=1, le=10)
 
 
 class ContactMessageRequest(BaseModel):

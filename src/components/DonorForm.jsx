@@ -969,7 +969,18 @@ function DonorForm({ language = 'en', profile }) {
                           ? t('Expired — Pickup Blocked', 'समय समाप्त — पिकअप बंद')
                           : item.status || 'Available'}
                       </strong>
+                      {item.acceptedBy && (
+                        <span>
+                          {' '}· {t('Accepted by', 'स्वीकारकर्ता')}: <strong>{item.acceptedBy}</strong>
+                        </span>
+                      )}
                     </p>
+
+                    {item.acceptedBy && (
+                      <p className="ngo-impact-tag">
+                        🏛️ {t('Accepted by NGO', 'स्वीकार करने वाला NGO')}: <strong>{item.acceptedBy}</strong>
+                      </p>
+                    )}
 
                     {(item.volunteer || ['Assigned', 'Picked Up', 'Delivered'].includes(item.status)) && (() => {
                       const volunteerDisplay = (
