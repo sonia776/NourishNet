@@ -120,58 +120,85 @@ def _find_nearest_volunteer(
     }
 
 
-def _collect_live_ngo_targets() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Collect ONLY real NGO requirements + registered NGOs (no fake sample NGOs)."""
+def _collect_live_ngo_targets(
+    donation: dict[str, Any] | None = None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Collect ONLY NGOs with active open food requests (excluding delivered or declined)."""
     requests = list_ngo_requests()
+    donations = list_donations()
     users = list_users()
 
     volunteers = [u for u in users if (u.get("role") or "").strip().lower() == "volunteer"]
 
-    targets: list[dict[str, Any]] = []
-    seen_names: set[str] = set()
+    closed_req_statuses = {
+        "Donor Declined",
+        "NGO Confirmed",
+        "NGO Declined",
+        "Fulfilled",
+        "Closed",
+        "Cancelled",
+        "Delivered",
+    }
 
-    # 1. Prioritize live NGO Food Requirements posted via NGO dashboard
+    delivered_req_ids: set[int] = set()
+    rejected_req_ids_for_donation: set[int] = set()
+    current_donation_id = donation.get("id") if donation else None
+    rejected_ngo_email_for_donation = (
+        str(donation.get("rejectedByEmail") or "").strip().lower()
+        if donation and donation.get("rejected")
+        else ""
+    )
+
+    for d in donations:
+        rid = d.get("ngoRequestId")
+        if rid is not None:
+            try:
+                rid_int = int(rid)
+                if d.get("status") == "Delivered":
+                    delivered_req_ids.add(rid_int)
+                if current_donation_id is not None and int(d.get("id") or 0) == int(current_donation_id) and d.get("rejected"):
+                    rejected_req_ids_for_donation.add(rid_int)
+            except (TypeError, ValueError):
+                pass
+
+    targets: list[dict[str, Any]] = []
     for req in requests:
-        if req.get("status") in {"NGO Confirmed", "Fulfilled", "Closed"}:
+        req_id = req.get("id")
+        req_status = str(req.get("status") or "Open").strip()
+        req_email = str(req.get("ngoEmail") or "").strip().lower()
+
+        if req_status in closed_req_statuses:
             continue
+        if req_status == "Food Offer Sent":
+            # Only keep if THIS exact donation is the active offer sent to this request
+            if not donation or str(donation.get("ngoRequestId") or "") != str(req_id):
+                continue
+
+        if req_id is not None:
+            try:
+                rid_int = int(req_id)
+                if rid_int in delivered_req_ids or rid_int in rejected_req_ids_for_donation:
+                    continue
+            except (TypeError, ValueError):
+                pass
+
+        if rejected_ngo_email_for_donation and req_email == rejected_ngo_email_for_donation:
+            continue
+
         ngo_name = (req.get("ngoName") or "Partner NGO").strip()
-        seen_names.add(ngo_name.lower())
         targets.append(
             {
-                "uid": f"req-{req['id']}",
-                "ngoRequestId": req["id"],
+                "uid": f"req-{req_id}",
+                "ngoRequestId": req_id,
                 "ngoName": ngo_name,
+                "ngoEmail": req_email,
                 "dietaryPreference": req.get("dietary") or "Any",
                 "categoryPreference": req.get("category") or "Any",
                 "targetQuantity": int(req.get("quantity") or 50),
                 "ngoAddress": req.get("location") or "Noida",
                 "neededBy": req.get("neededBy") or "",
-                "requestStatus": req.get("status") or "Open",
+                "requestStatus": req_status,
                 "isRequirement": True,
-            }
-        )
-
-    # 2. Include real registered NGOs that haven't posted a separate requirement yet
-    for u in users:
-        if (u.get("role") or "").strip().lower() != "ngo":
-            continue
-        rd = u.get("roleDetails") or {}
-        ngo_name = (rd.get("ngoName") or u.get("name") or "Partner NGO").strip()
-        if ngo_name.lower() in seen_names:
-            continue
-        seen_names.add(ngo_name.lower())
-        targets.append(
-            {
-                "uid": u["uid"],
-                "ngoRequestId": None,
-                "ngoName": ngo_name,
-                "dietaryPreference": rd.get("dietaryPreference") or "Both Veg & Non-Veg",
-                "categoryPreference": "Any",
-                "targetQuantity": int(rd.get("dailyCapacity") or get_capacity() or 100),
-                "ngoAddress": rd.get("ngoAddress") or u.get("city") or "Noida",
-                "neededBy": "",
-                "requestStatus": "Registered NGO",
-                "isRequirement": False,
             }
         )
 
@@ -229,6 +256,7 @@ def score_donation_for_ngo(
         "ngoUid": ngo["uid"],
         "ngoRequestId": ngo.get("ngoRequestId"),
         "ngoName": ngo["ngoName"],
+        "ngoEmail": ngo.get("ngoEmail", ""),
         "ngoAddress": ngo.get("ngoAddress", ""),
         "dietaryPreference": ngo.get("dietaryPreference", ""),
         "categoryPreference": ngo.get("categoryPreference", "Any"),
@@ -246,7 +274,7 @@ def score_donation_for_ngo(
 
 
 def match_ngos_for_donation(donation: dict[str, Any]) -> dict[str, Any]:
-    targets, volunteers = _collect_live_ngo_targets()
+    targets, volunteers = _collect_live_ngo_targets(donation=donation)
     results = [score_donation_for_ngo(donation, ngo, volunteers) for ngo in targets]
     results.sort(
         key=lambda r: (r["eligible"], r["isRequirement"], r["score"], -(r["distanceKm"] or 999)),

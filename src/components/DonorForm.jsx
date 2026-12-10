@@ -323,7 +323,7 @@ function DonorForm({ language = 'en', profile }) {
       const data = await res.json()
       setMatchesById((prev) => ({
         ...prev,
-        [item.id]: { open: true, loading: false, matches: (data.matches || []).slice(0, 3), error: '' }
+        [item.id]: { open: true, loading: false, matches: (data.matches || []).slice(0, 6), error: '' }
       }))
     } catch {
       setMatchesById((prev) => ({
@@ -376,11 +376,15 @@ function DonorForm({ language = 'en', profile }) {
   const handleAssignDonationToNgo = (item, match) => {
     updateDonation(item.id, {
       targetNgo: match.ngoName,
-      ngoRequestId: match.ngoRequestId || null
+      targetNgoEmail: (match.ngoEmail || '').trim().toLowerCase(),
+      ngoRequestId: match.ngoRequestId || null,
+      rejected: false,
+      rejectedByEmail: '',
+      rejectedByUid: ''
     })
     if (match.ngoRequestId) {
       updateNgoRequest(match.ngoRequestId, {
-        status: 'Donor Accepted',
+        status: 'Food Offer Sent',
         acceptedByDonor: donorOrg,
         acceptedByDonorEmail: donorEmail,
         acceptedByDonorUid: donorUid,
@@ -389,8 +393,8 @@ function DonorForm({ language = 'en', profile }) {
     }
     setFeedback({
       text: t(
-        `Sent "${item.foodName}" as a direct food offer to ${match.ngoName}!`,
-        `"${item.foodName}" का प्रस्ताव सीधे ${match.ngoName} को भेज दिया गया है!`
+        `Sent "${item.foodName}" as a direct food offer to ${match.ngoName}! Notification sent to their NGO account.`,
+        `"${item.foodName}" का प्रस्ताव सीधे ${match.ngoName} को भेज दिया गया है! उनके NGO खाते पर सूचना भी भेज दी गई है।`
       ),
       isError: false
     })

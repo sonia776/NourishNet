@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 
 from database import (
     archive_donation_for_donor,
+    archive_donation_for_ngo,
     clear_notifications,
     compute_impact,
     create_donation,
@@ -27,6 +28,7 @@ from database import (
     delete_notification,
     dismiss_ngo_request,
     get_archived_donation_ids,
+    get_archived_ngo_donation_ids,
     get_capacity,
     get_db_status,
     init_db,
@@ -420,6 +422,17 @@ def api_get_archived_donations(email: str = ""):
 @app.post("/api/donations/{donation_id}/archive")
 def api_archive_donation(donation_id: int, email: str = ""):
     archived = archive_donation_for_donor(donation_id, email=email)
+    return {"archived": archived}
+
+
+@app.get("/api/donations/archived-ngo")
+def api_get_archived_ngo_donations(email: str = ""):
+    return {"archivedIds": get_archived_ngo_donation_ids(email=email)}
+
+
+@app.post("/api/donations/{donation_id}/archive-ngo")
+def api_archive_ngo_donation(donation_id: int, email: str = ""):
+    archived = archive_donation_for_ngo(donation_id, email=email)
     return {"archived": archived}
 
 

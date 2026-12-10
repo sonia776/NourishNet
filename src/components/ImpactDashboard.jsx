@@ -151,32 +151,34 @@ function ImpactDashboard({ language = 'en', profile }) {
         </section>
       </div>
 
-      {/* RECENT VERIFIED DELIVERIES */}
-      <section className="extra-panel">
-        <h3>✅ {t('Verified Rescue History', 'सत्यापित डिलीवरी इतिहास')} ({delivered.length})</h3>
-        {delivered.length === 0 ? (
-          <p className="donor-empty">
-            {t(
-              'No completed deliveries recorded yet. Complete a Donor → NGO → Volunteer rescue to see live impact here!',
-              'अभी कोई डिलीवरी पूरी नहीं हुई है। लाइव प्रभाव देखने के लिए डोनर → NGO → स्वयंसेवक चक्र पूरा करें!'
-            )}
-          </p>
-        ) : (
-          <div className="ngo-grid">
-            {delivered.map((item) => (
-              <article className="ngo-card" key={item.id}>
-                {item.proofPhoto && <img src={item.proofPhoto} alt={item.foodName} />}
-                <h4>{item.foodName}</h4>
-                <p>🍽️ <strong>{item.quantity}</strong> {t('plates', 'प्लेट')} · 📍 {item.location}</p>
-                {item.acceptedBy && <p className="food-meta">🏛️ {item.acceptedBy}</p>}
-                <p className="ngo-impact-tag">
-                  ♻️ ~{(Number(item.quantity || 0) * 0.35).toFixed(1)} kg · ~{(Number(item.quantity || 0) * 0.875).toFixed(1)} kg CO₂e
-                </p>
-              </article>
-            ))}
-          </div>
-        )}
-      </section>
+      {/* RECENT VERIFIED DELIVERIES (HIDDEN FOR NGO ROLE) */}
+      {role !== 'NGO' && (
+        <section className="extra-panel">
+          <h3>✅ {t('Verified Rescue History', 'सत्यापित डिलीवरी इतिहास')} ({delivered.length})</h3>
+          {delivered.length === 0 ? (
+            <p className="donor-empty">
+              {t(
+                'No completed deliveries recorded yet. Complete a Donor → NGO → Volunteer rescue to see live impact here!',
+                'अभी कोई डिलीवरी पूरी नहीं हुई है। लाइव प्रभाव देखने के लिए डोनर → NGO → स्वयंसेवक चक्र पूरा करें!'
+              )}
+            </p>
+          ) : (
+            <div className="ngo-grid">
+              {delivered.map((item) => (
+                <article className="ngo-card" key={item.id}>
+                  {item.proofPhoto && <img src={item.proofPhoto} alt={item.foodName} />}
+                  <h4>{item.foodName}</h4>
+                  <p>🍽️ <strong>{item.quantity}</strong> {t('plates', 'प्लेट')} · 📍 {item.location}</p>
+                  {item.acceptedBy && <p className="food-meta">🏛️ {item.acceptedBy}</p>}
+                  <p className="ngo-impact-tag">
+                    ♻️ ~{(Number(item.quantity || 0) * 0.35).toFixed(1)} kg · ~{(Number(item.quantity || 0) * 0.875).toFixed(1)} kg CO₂e
+                  </p>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
     </div>
   )
 }

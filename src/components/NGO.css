@@ -99,7 +99,7 @@
   border-radius: 10px;
 }
 
-.ngo-dashboard button {
+.ngo-dashboard button:not(.card-dismiss-x) {
   padding: 10px 18px;
   background: #28683f;
   color: white;

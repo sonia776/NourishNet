@@ -239,7 +239,7 @@
 .ngo-otp strong { display: block; }
 
 /* ---------- Buttons, inputs, progress ---------- */
-.auth-dashboard .ngo-dashboard button:not(.ngo-link):not(.ngo-reject),
+.auth-dashboard .ngo-dashboard button:not(.ngo-link):not(.ngo-reject):not(.card-dismiss-x),
 .auth-dashboard .vol-dashboard button:not(.vol-cancel):not(.vol-map-toggle-btn),
 .auth-dashboard .donor-form button:not(.delete-btn):not(.card-dismiss-x) {
   border: none;
@@ -1772,11 +1772,13 @@
 }
 
 /* ---------- Card Top-Right Dismiss Cross & Multi-Item Donor Form ---------- */
-.auth-dashboard .donor-form .food-card {
+.auth-dashboard .donor-form .food-card,
+.auth-dashboard .ngo-dashboard .ngo-card {
   position: relative;
 }
 
-.auth-dashboard .donor-form .food-card .card-dismiss-x {
+.auth-dashboard .donor-form .food-card .card-dismiss-x,
+.auth-dashboard .ngo-dashboard .ngo-card .card-dismiss-x {
   position: absolute;
   top: 10px;
   right: 10px;
@@ -1785,9 +1787,9 @@
   height: 28px;
   padding: 0;
   border-radius: 50%;
-  border: 1px solid #d7e2d4;
-  background: rgba(255, 255, 255, 0.94);
-  color: #5b6961;
+  border: 1px solid #eab3af;
+  background: #fff5f5;
+  color: #b3261e;
   font-size: 13px;
   font-weight: 700;
   line-height: 1;
@@ -1799,15 +1801,17 @@
   transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease, transform 0.18s ease;
 }
 
-.auth-dashboard .donor-form .food-card .card-dismiss-x:hover {
-  background: #fde8e6;
-  color: #b3261e;
-  border-color: #eab3af;
-  transform: scale(1.06);
+.auth-dashboard .donor-form .food-card .card-dismiss-x:hover,
+.auth-dashboard .ngo-dashboard .ngo-card .card-dismiss-x:hover {
+  background: #fde2df;
+  color: #8c1b15;
+  border-color: #d9827c;
+  transform: scale(1.08);
 }
 
-.auth-dashboard .donor-form .food-card .food-card-badges {
-  padding-right: 34px;
+.auth-dashboard .donor-form .food-card .food-card-badges,
+.auth-dashboard .ngo-dashboard .ngo-card h3 {
+  padding-right: 36px;
 }
 
 .donor-item-count-row {

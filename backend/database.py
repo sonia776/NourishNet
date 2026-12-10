@@ -261,6 +261,7 @@ _DISMISSED_KEY = "replate_dismissed_v1"
 _READ_NOTIFS_KEY = "replate_read_notifs_v1"
 _DISMISSED_NGO_REQS_KEY = "replate_dismissed_ngo_reqs_v1"
 _ARCHIVED_DONATIONS_KEY = "replate_archived_donations_v1"
+_ARCHIVED_NGO_DONATIONS_KEY = "replate_archived_ngo_donations_v1"
 _CAPACITIES_KEY = "replate_ngo_capacities_v1"
 _VERIFICATIONS_KEY = "replate_email_verifications_v1"
 
@@ -760,17 +761,44 @@ def _emit_donation_notifications(
     prev_status: Optional[str],
     prev_rejected: bool,
     updated: dict[str, Any],
+    prev_target_ngo: str = "",
+    prev_target_email: str = "",
 ) -> None:
     donor_email = _resolve_role_email(updated, "Donor")
     ngo_email = _resolve_role_email(updated, "NGO")
 
     new_status = updated.get("status")
+    food = updated.get("foodName", "Food donation")
+    qty = updated.get("quantity", 0)
+    loc = updated.get("location", "")
+    ngo_name = updated.get("acceptedBy") or "Partner NGO"
+    ngo_addr = updated.get("acceptedByAddress") or ""
+
+    new_target_ngo = str(updated.get("targetNgo") or "").strip()
+    new_target_email = str(updated.get("targetNgoEmail") or "").strip().lower()
+    if (
+        new_status == "Available"
+        and not updated.get("rejected")
+        and (new_target_ngo or new_target_email)
+        and (
+            new_target_ngo.lower() != (prev_target_ngo or "").strip().lower()
+            or (new_target_email and new_target_email != (prev_target_email or "").strip().lower())
+        )
+    ):
+        donor_org = str(updated.get("donorOrg") or "A Donor").strip()
+        dietary = str(updated.get("dietary") or "Vegetarian").strip()
+        resolved_target_email = new_target_email or ngo_email
+        if resolved_target_email:
+            create_notification(
+                target_role="NGO",
+                title="🍱 Direct Food Offer from Donor",
+                message=f"{donor_org} offered {food} ({qty} plates · {dietary}) at {loc} for your request! Review & Accept below.",
+                donation_id=donation_id,
+                notif_type="urgent",
+                target_email=resolved_target_email,
+            )
+
     if new_status != prev_status:
-        food = updated.get("foodName", "Food donation")
-        qty = updated.get("quantity", 0)
-        loc = updated.get("location", "")
-        ngo_name = updated.get("acceptedBy") or "Partner NGO"
-        ngo_addr = updated.get("acceptedByAddress") or ""
 
         if new_status == "Accepted":
             create_notification(
@@ -852,10 +880,11 @@ def _emit_donation_notifications(
                     ngo_name=ngo_name,
                 )
         elif new_status == "Delivered":
+            vol_name = _resolve_volunteer_name(updated)
             create_notification(
                 target_role="Donor",
                 title="✅ Food Delivered Successfully",
-                message=f"{qty} plates of {food} reached {ngo_name} with verified photo proof!",
+                message=f"{qty} plates of {food} reached {ngo_name} via Volunteer {vol_name}!",
                 donation_id=donation_id,
                 notif_type="delivered",
                 target_email=donor_email,
@@ -863,11 +892,17 @@ def _emit_donation_notifications(
             create_notification(
                 target_role="NGO",
                 title="✅ Delivery Verified",
-                message=f"{food} ({qty} plates) marked Delivered with OTP & photo proof.",
+                message=f"{food} ({qty} plates) delivered by Volunteer {vol_name}.",
                 donation_id=donation_id,
                 notif_type="delivered",
                 target_email=ngo_email,
             )
+            req_id = updated.get("ngoRequestId")
+            if req_id is not None:
+                try:
+                    update_ngo_request(int(req_id), {"status": "Delivered"})
+                except (TypeError, ValueError):
+                    pass
 
     if not prev_rejected and updated.get("rejected"):
         create_notification(
@@ -1077,12 +1112,17 @@ def update_donation(donation_id: int, changes: dict[str, Any]) -> Optional[dict[
         "acceptedAt",
         "acceptedBy",
         "acceptedByAddress",
+        "targetNgo",
+        "ngoRequestId",
         "volunteer",
         "proofPhoto",
         "deliveredAt",
     }
 
     owner_updates = {k: changes.get(k) for k in _DONATION_OWNER_KEYS if k in changes}
+    prev_ownership = _load_ownership()
+    prev_meta_entry = prev_ownership.get("donations", {}).get(str(donation_id), {})
+    prev_target_email = str(prev_meta_entry.get("targetNgoEmail") or "").strip().lower()
 
     if is_supabase_configured():
         filtered = {}
@@ -1167,6 +1207,8 @@ def update_donation(donation_id: int, changes: dict[str, Any]) -> Optional[dict[
         prev_status=prev_row.get("status"),
         prev_rejected=bool(prev_row.get("rejected")),
         updated=updated,
+        prev_target_ngo=str(prev_row.get("targetNgo") or ""),
+        prev_target_email=prev_target_email,
     )
     return updated
 
@@ -1368,6 +1410,18 @@ def archive_donation_for_donor(donation_id: int, email: str = "") -> bool:
 
 def get_archived_donation_ids(email: str = "") -> list[int]:
     return _get_email_setting_ids(_ARCHIVED_DONATIONS_KEY, email)
+
+
+def archive_donation_for_ngo(donation_id: int, email: str = "") -> bool:
+    email_key = (email or "").strip().lower()
+    if not email_key:
+        return False
+    _append_email_setting_ids(_ARCHIVED_NGO_DONATIONS_KEY, email_key, [int(donation_id)])
+    return True
+
+
+def get_archived_ngo_donation_ids(email: str = "") -> list[int]:
+    return _get_email_setting_ids(_ARCHIVED_NGO_DONATIONS_KEY, email)
 
 
 def dismiss_ngo_request(req_id: int, email: str = "") -> bool:

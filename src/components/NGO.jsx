@@ -3,8 +3,11 @@ import {
   useDonations,
   useCapacity,
   useNgoRequests,
+  useArchivedNgoDonationIds,
   addNgoRequest,
+  updateNgoRequest,
   deleteNgoRequest,
+  archiveDonationForNgo,
   setCapacity,
   updateDonation,
   getSafeUntil,
@@ -22,6 +25,7 @@ function NGO({ language = 'en', profile }) {
   const donations = useDonations()
   const capacity = useCapacity()
   const ngoRequests = useNgoRequests()
+  const archivedNgoDonationIds = useArchivedNgoDonationIds()
   const now = useNow()
 
   const ngoEmail = (profile?.email || '').trim().toLowerCase()
@@ -96,10 +100,13 @@ function NGO({ language = 'en', profile }) {
     })
 
   // Strictly scope Accepted, Delivered, Used Capacity, and Rejected to THIS NGO account
+  // (All accepted items stay counted even if cards are dismissed from the UI)
   const accepted = donations.filter(
     (item) =>
       item.acceptedAt && matchesOwner(item.acceptedByEmail, item.acceptedByUid, profile)
   )
+  const archivedNgoSet = new Set(archivedNgoDonationIds.map(Number))
+  const visibleAccepted = accepted.filter((item) => !archivedNgoSet.has(Number(item.id)))
   const delivered = accepted.filter((item) => item.status === 'Delivered')
   const totalMealsDelivered = delivered.reduce((sum, item) => sum + Number(item.quantity || 0), 0)
   const rejected = donations.filter(
@@ -163,6 +170,9 @@ function NGO({ language = 'en', profile }) {
       acceptedByUid: ngoUid,
       acceptedByAddress: ngoAddress || ''
     })
+    if (item.ngoRequestId) {
+      updateNgoRequest(item.ngoRequestId, { status: 'NGO Confirmed' })
+    }
   }
 
   const handlePostRequirement = (e) => {
@@ -515,13 +525,16 @@ function NGO({ language = 'en', profile }) {
                   <button
                     type="button"
                     className="ngo-reject"
-                    onClick={() =>
+                    onClick={() => {
                       updateDonation(item.id, {
                         rejected: true,
                         rejectedByEmail: ngoEmail,
                         rejectedByUid: ngoUid
                       })
-                    }
+                      if (item.ngoRequestId) {
+                        updateNgoRequest(item.ngoRequestId, { status: 'NGO Declined' })
+                      }
+                    }}
                   >
                     {t('Reject', 'अस्वीकार करें')}
                   </button>
@@ -534,10 +547,19 @@ function NGO({ language = 'en', profile }) {
 
       <section className="ngo-panel">
         <h2>{t('Accepted & Tracked Donations', 'स्वीकार और ट्रैक किए गए दान')}</h2>
-        {accepted.length === 0 && <p>{t('Nothing accepted yet.', 'अभी कुछ स्वीकार नहीं किया।')}</p>}
+        {visibleAccepted.length === 0 && <p>{t('Nothing accepted yet.', 'अभी कुछ स्वीकार नहीं किया।')}</p>}
         <div className="ngo-grid">
-          {accepted.map((item) => (
+          {visibleAccepted.map((item) => (
             <article className="ngo-card" key={item.id}>
+              <button
+                type="button"
+                className="card-dismiss-x"
+                aria-label={t('Remove donation card from dashboard', 'दान कार्ड डैशबोर्ड से हटाएँ')}
+                title={t('Remove from dashboard (keeps your Meals Received & Delivered totals)', 'डैशबोर्ड से स्थायी रूप से हटाएँ (आपकी प्राप्त थालियाँ और डिलीवरी गिनती सुरक्षित रहेगी)')}
+                onClick={() => archiveDonationForNgo(item.id)}
+              >
+                ✕
+              </button>
               <h3>{item.foodName}</h3>
               <p>{item.quantity} {t('plates', 'प्लेट')} · 📍 {item.location}</p>
               <p className={`ngo-status ${item.status.replace(' ', '-').toLowerCase()}`}>
@@ -612,13 +634,18 @@ function NGO({ language = 'en', profile }) {
               <button
                 type="button"
                 className="ngo-link"
-                onClick={() =>
+                onClick={() => {
                   updateDonation(item.id, {
                     rejected: false,
                     rejectedByEmail: '',
                     rejectedByUid: ''
                   })
-                }
+                  if (item.ngoRequestId) {
+                    updateNgoRequest(item.ngoRequestId, {
+                      status: item.targetNgo ? 'Food Offer Sent' : 'Open'
+                    })
+                  }
+                }}
               >
                 {t('Undo', 'वापस लाएँ')}
               </button>
