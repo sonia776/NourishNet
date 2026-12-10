@@ -241,7 +241,7 @@
 /* ---------- Buttons, inputs, progress ---------- */
 .auth-dashboard .ngo-dashboard button:not(.ngo-link):not(.ngo-reject),
 .auth-dashboard .vol-dashboard button:not(.vol-cancel):not(.vol-map-toggle-btn),
-.auth-dashboard .donor-form button:not(.delete-btn) {
+.auth-dashboard .donor-form button:not(.delete-btn):not(.card-dismiss-x) {
   border: none;
   border-radius: 30px;
   background: linear-gradient(110deg, #1f6b3f, #35945a);
@@ -1765,6 +1765,104 @@
   .inline-offer-grid {
     grid-template-columns: 1fr;
   }
+
+  .donor-food-item-row {
+    grid-template-columns: 30px 1fr 90px;
+  }
+}
+
+/* ---------- Card Top-Right Dismiss Cross & Multi-Item Donor Form ---------- */
+.auth-dashboard .donor-form .food-card {
+  position: relative;
+}
+
+.auth-dashboard .donor-form .food-card .card-dismiss-x {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 4;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid #d7e2d4;
+  background: rgba(255, 255, 255, 0.94);
+  color: #5b6961;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(18, 49, 32, 0.12);
+  transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease, transform 0.18s ease;
+}
+
+.auth-dashboard .donor-form .food-card .card-dismiss-x:hover {
+  background: #fde8e6;
+  color: #b3261e;
+  border-color: #eab3af;
+  transform: scale(1.06);
+}
+
+.auth-dashboard .donor-form .food-card .food-card-badges {
+  padding-right: 34px;
+}
+
+.donor-item-count-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.auth-dashboard .donor-form .qty-chip.is-selected {
+  background: #174c31;
+  color: #ffffff;
+  border-color: #174c31;
+}
+
+.donor-food-items-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  background: #f5f9f2;
+  border: 1px solid #d5e5d0;
+  border-radius: 12px;
+}
+
+.donor-food-item-row {
+  display: grid;
+  grid-template-columns: 32px 1fr 105px;
+  gap: 8px;
+  align-items: center;
+}
+
+.donor-item-index {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #174c31;
+  text-align: center;
+  background: #e2f1e5;
+  padding: 6px 4px;
+  border-radius: 8px;
+}
+
+.donor-food-item-row input {
+  margin: 0 !important;
+  min-width: 0;
+}
+
+.donor-total-plates-pill {
+  align-self: flex-end;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: #e6f4ea;
+  border: 1px solid #b9dec4;
+  color: #164b30;
+  font-size: 12.5px;
+  font-weight: 600;
 }
 
 /* ---------- Volunteer Dashboard Upgrades: Route Cards & Map Drawer ---------- */

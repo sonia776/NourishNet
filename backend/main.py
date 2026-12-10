@@ -15,6 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from database import (
+    archive_donation_for_donor,
     clear_notifications,
     compute_impact,
     create_donation,
@@ -24,6 +25,8 @@ from database import (
     delete_donation,
     delete_ngo_request,
     delete_notification,
+    dismiss_ngo_request,
+    get_archived_donation_ids,
     get_capacity,
     get_db_status,
     init_db,
@@ -409,6 +412,17 @@ def api_route_preview(pickup: str = "", dropoff: str = ""):
     return compute_pickup_delivery_preview(pickup_address=pickup, delivery_address=dropoff)
 
 
+@app.get("/api/donations/archived")
+def api_get_archived_donations(email: str = ""):
+    return {"archivedIds": get_archived_donation_ids(email=email)}
+
+
+@app.post("/api/donations/{donation_id}/archive")
+def api_archive_donation(donation_id: int, email: str = ""):
+    archived = archive_donation_for_donor(donation_id, email=email)
+    return {"archived": archived}
+
+
 @app.delete("/api/donations/{donation_id}")
 def api_delete_donation(donation_id: int):
     deleted = delete_donation(donation_id)
@@ -521,8 +535,14 @@ def api_clear_notifications(role: str = "All", email: str = ""):
 
 
 @app.get("/api/ngo-requests")
-def api_list_ngo_requests():
-    return {"requests": list_ngo_requests()}
+def api_list_ngo_requests(email: str = ""):
+    return {"requests": list_ngo_requests(email=email)}
+
+
+@app.post("/api/ngo-requests/{req_id}/dismiss")
+def api_dismiss_ngo_request(req_id: int, email: str = ""):
+    dismissed = dismiss_ngo_request(req_id, email=email)
+    return {"dismissed": dismissed}
 
 
 @app.post("/api/ngo-requests")

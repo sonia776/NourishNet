@@ -10,6 +10,8 @@ const NOTIFS_KEY = 'replate-notifications'
 const NOTIFIED_IDS_KEY = 'replate-browser-notified-ids'
 const DISMISSED_PREFIX = 'replate-dismissed-notifs:'
 const READ_PREFIX = 'replate-read-notifs:'
+const DISMISSED_NGO_REQS_PREFIX = 'replate-dismissed-ngo-reqs:'
+const ARCHIVED_DONATIONS_PREFIX = 'replate-archived-donations:'
 const NGO_REQUESTS_KEY = 'replate-ngo-requests'
 const DEFAULT_CAPACITY = 100
 
@@ -89,6 +91,8 @@ let seenNotifIds = new Set([
   ...(Array.isArray(read(NOTIFIED_IDS_KEY, [])) ? read(NOTIFIED_IDS_KEY, []) : [])
 ])
 const initializedNotifRoles = new Set()
+let dismissedNgoRequestIds = []
+let archivedDonationIds = []
 let syncStatus = { connected: false, lastSyncedAt: null }
 let pollTimer = null
 
@@ -126,6 +130,23 @@ function addReadIds(email, ids) {
   save(getReadKey(email), Array.from(existing).slice(-500))
 }
 
+function getScopedIdList(prefix, email) {
+  const clean = (email || '').trim().toLowerCase()
+  if (!clean) return []
+  const arr = read(`${prefix}${clean}`, [])
+  return Array.isArray(arr) ? arr.map((id) => Number(id)) : []
+}
+
+function addScopedId(prefix, email, id) {
+  const clean = (email || '').trim().toLowerCase()
+  if (!clean || id === undefined || id === null) return []
+  const existing = new Set(getScopedIdList(prefix, clean))
+  existing.add(Number(id))
+  const next = Array.from(existing).slice(-500)
+  save(`${prefix}${clean}`, next)
+  return next
+}
+
 export function matchesOwner(recordEmail, recordUid, profile) {
   const userEmail = (profile?.email || '').trim().toLowerCase()
   const userUid = (profile?.uid || '').trim()
@@ -155,6 +176,8 @@ export function setActiveUser(profile) {
   if (userChanged) {
     notifications = []
     save(NOTIFS_KEY, [])
+    dismissedNgoRequestIds = getScopedIdList(DISMISSED_NGO_REQS_PREFIX, nextEmail)
+    archivedDonationIds = getScopedIdList(ARCHIVED_DONATIONS_PREFIX, nextEmail)
     capacity = Number(profile?.roleDetails?.dailyCapacity) > 0
       ? Number(profile.roleDetails.dailyCapacity)
       : DEFAULT_CAPACITY
@@ -196,13 +219,20 @@ export async function refreshFromBackend(roleOverride) {
     : `${API_BASE}/api/ngo-capacity`
 
   try {
-    const [donRes, capRes, notifRes, reqRes] = await Promise.all([
+    const reqUrl = activeUserEmail
+      ? `${API_BASE}/api/ngo-requests?email=${encodeURIComponent(activeUserEmail)}`
+      : `${API_BASE}/api/ngo-requests`
+
+    const [donRes, capRes, notifRes, reqRes, archRes] = await Promise.all([
       fetch(`${API_BASE}/api/donations`),
       fetch(capUrl),
       activeUserEmail
         ? fetch(`${API_BASE}/api/notifications?${notifParams.toString()}`)
         : Promise.resolve(null),
-      fetch(`${API_BASE}/api/ngo-requests`)
+      fetch(reqUrl),
+      activeUserEmail
+        ? fetch(`${API_BASE}/api/donations/archived?email=${encodeURIComponent(activeUserEmail)}`)
+        : Promise.resolve(null)
     ])
 
     if (donRes.ok) {
@@ -241,8 +271,23 @@ export async function refreshFromBackend(roleOverride) {
     if (reqRes.ok) {
       const reqData = await reqRes.json()
       if (Array.isArray(reqData.requests)) {
-        ngoRequests = reqData.requests
+        const localDismissed = new Set(dismissedNgoRequestIds)
+        ngoRequests = activeUserEmail
+          ? reqData.requests.filter((r) => !localDismissed.has(Number(r.id)))
+          : reqData.requests
         save(NGO_REQUESTS_KEY, ngoRequests)
+      }
+    }
+
+    if (archRes && archRes.ok && activeUserEmail) {
+      const archData = await archRes.json()
+      if (Array.isArray(archData.archivedIds)) {
+        const mergedArch = new Set([
+          ...getScopedIdList(ARCHIVED_DONATIONS_PREFIX, activeUserEmail),
+          ...archData.archivedIds.map((x) => Number(x))
+        ])
+        archivedDonationIds = Array.from(mergedArch).slice(-500)
+        save(`${ARCHIVED_DONATIONS_PREFIX}${activeUserEmail}`, archivedDonationIds)
       }
     }
 
@@ -356,6 +401,44 @@ export function useNotifications() {
 
 export function useNgoRequests() {
   return useSyncExternalStore(subscribe, () => ngoRequests)
+}
+
+export function useDismissedNgoRequestIds() {
+  return useSyncExternalStore(subscribe, () => dismissedNgoRequestIds)
+}
+
+export function useArchivedDonationIds() {
+  return useSyncExternalStore(subscribe, () => archivedDonationIds)
+}
+
+export function dismissNgoRequest(reqId) {
+  const numId = Number(reqId)
+  dismissedNgoRequestIds = addScopedId(DISMISSED_NGO_REQS_PREFIX, activeUserEmail, numId)
+  ngoRequests = ngoRequests.filter((r) => Number(r.id) !== numId)
+  save(NGO_REQUESTS_KEY, ngoRequests)
+  emit()
+
+  if (activeUserEmail) {
+    fetch(
+      `${API_BASE}/api/ngo-requests/${numId}/dismiss?email=${encodeURIComponent(activeUserEmail)}`,
+      { method: 'POST' }
+    ).catch(() => {})
+  }
+  return true
+}
+
+export function archiveDonationForDonor(donationId) {
+  const numId = Number(donationId)
+  archivedDonationIds = addScopedId(ARCHIVED_DONATIONS_PREFIX, activeUserEmail, numId)
+  emit()
+
+  if (activeUserEmail) {
+    fetch(
+      `${API_BASE}/api/donations/${numId}/archive?email=${encodeURIComponent(activeUserEmail)}`,
+      { method: 'POST' }
+    ).catch(() => {})
+  }
+  return true
 }
 
 export function addNgoRequest(req) {

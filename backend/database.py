@@ -259,6 +259,8 @@ def _load_ngo_address_lookup() -> tuple[dict[int, str], dict[str, str]]:
 _OWNERSHIP_KEY = "replate_ownership_v1"
 _DISMISSED_KEY = "replate_dismissed_v1"
 _READ_NOTIFS_KEY = "replate_read_notifs_v1"
+_DISMISSED_NGO_REQS_KEY = "replate_dismissed_ngo_reqs_v1"
+_ARCHIVED_DONATIONS_KEY = "replate_archived_donations_v1"
 _CAPACITIES_KEY = "replate_ngo_capacities_v1"
 _VERIFICATIONS_KEY = "replate_email_verifications_v1"
 
@@ -1330,7 +1332,53 @@ def compute_impact() -> dict[str, Any]:
 
 # ---------------- NGO FOOD REQUESTS ----------------
 
-def list_ngo_requests() -> list[dict[str, Any]]:
+def _append_email_setting_ids(setting_key: str, email: str, ids: list[int]) -> list[int]:
+    email_key = (email or "").strip().lower()
+    if not email_key or not ids:
+        return []
+    id_map = _get_json_setting(setting_key, {})
+    existing = list(id_map.get(email_key, []))
+    seen = {int(x) for x in existing}
+    for item_id in ids:
+        nid = int(item_id)
+        if nid not in seen:
+            existing.append(nid)
+            seen.add(nid)
+    id_map[email_key] = existing[-500:]
+    _set_json_setting(setting_key, id_map)
+    return id_map[email_key]
+
+
+def _get_email_setting_ids(setting_key: str, email: str) -> list[int]:
+    email_key = (email or "").strip().lower()
+    if not email_key:
+        return []
+    id_map = _get_json_setting(setting_key, {})
+    raw = id_map.get(email_key, [])
+    return [int(x) for x in raw] if isinstance(raw, list) else []
+
+
+def archive_donation_for_donor(donation_id: int, email: str = "") -> bool:
+    email_key = (email or "").strip().lower()
+    if not email_key:
+        return False
+    _append_email_setting_ids(_ARCHIVED_DONATIONS_KEY, email_key, [int(donation_id)])
+    return True
+
+
+def get_archived_donation_ids(email: str = "") -> list[int]:
+    return _get_email_setting_ids(_ARCHIVED_DONATIONS_KEY, email)
+
+
+def dismiss_ngo_request(req_id: int, email: str = "") -> bool:
+    email_key = (email or "").strip().lower()
+    if not email_key:
+        return False
+    _append_email_setting_ids(_DISMISSED_NGO_REQS_KEY, email_key, [int(req_id)])
+    return True
+
+
+def list_ngo_requests(email: str = "") -> list[dict[str, Any]]:
     if is_supabase_configured():
         rows = sb_select_rows(
             "ngo_requests",
@@ -1345,7 +1393,11 @@ def list_ngo_requests() -> list[dict[str, Any]]:
                 ).fetchall()
             ]
     ownership = _load_ownership()
-    return [_merge_owner_meta("ngo_requests", r, ownership) for r in rows]
+    dismissed_ids = set(_get_email_setting_ids(_DISMISSED_NGO_REQS_KEY, email))
+    items = [_merge_owner_meta("ngo_requests", r, ownership) for r in rows]
+    if dismissed_ids:
+        items = [r for r in items if int(r.get("id") or 0) not in dismissed_ids]
+    return items
 
 
 def create_ngo_request(payload: dict[str, Any]) -> dict[str, Any]:

@@ -2,10 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import {
   useDonations,
   useNgoRequests,
+  useDismissedNgoRequestIds,
+  useArchivedDonationIds,
   updateNgoRequest,
+  dismissNgoRequest,
   addDonation,
   updateDonation,
-  deleteDonation,
+  archiveDonationForDonor,
   compressImage,
   calculateSafeDeadline,
   formatDateTimeLocal,
@@ -199,8 +202,8 @@ function DonorForm({ language = 'en', profile }) {
     profile?.name ||
     t('RE:PLATE Donor', 'RE:PLATE डोनर')
 
-  const [foodName, setFoodName] = useState('')
-  const [quantity, setQuantity] = useState('')
+  const [itemCount, setItemCount] = useState(1)
+  const [foodItems, setFoodItems] = useState([{ name: '', plates: '' }])
   const [category, setCategory] = useState('Cooked Food')
   const [dietary, setDietary] = useState('Vegetarian')
   const [storage, setStorage] = useState('Hot Box / Insulated')
@@ -221,15 +224,41 @@ function DonorForm({ language = 'en', profile }) {
 
   const donations = useDonations()
   const ngoRequests = useNgoRequests()
+  const dismissedNgoReqIds = useDismissedNgoRequestIds()
+  const archivedDonationIds = useArchivedDonationIds()
   const now = useNow()
 
-  // Strictly scope donations to THIS logged-in Donor's email/UID
+  const handleItemCountChange = (rawVal) => {
+    const count = Math.max(1, Math.min(15, Number(rawVal) || 1))
+    setItemCount(count)
+    setFoodItems((prev) => {
+      const next = prev.slice(0, count)
+      while (next.length < count) {
+        next.push({ name: '', plates: '' })
+      }
+      return next
+    })
+  }
+
+  const handleFoodItemChange = (index, field, value) => {
+    setFoodItems((prev) =>
+      prev.map((row, idx) => (idx === index ? { ...row, [field]: value } : row))
+    )
+  }
+
+  const totalFormPlates = foodItems.reduce((sum, row) => sum + (Number(row.plates) || 0), 0)
+
+  // Strictly scope donations to THIS logged-in Donor's email/UID (ALL donations count toward stats!)
   const myDonations = donations.filter((item) =>
     matchesOwner(item.donorEmail, item.donorUid, profile)
   )
+  const archivedSet = new Set(archivedDonationIds.map(Number))
+  const visibleDonations = myDonations.filter((item) => !archivedSet.has(Number(item.id)))
 
-  // Show Open NGO requirements + requests accepted/handled by THIS Donor only
+  // Show Open NGO requirements + requests accepted/handled by THIS Donor (excluding permanently dismissed cards)
+  const dismissedNgoReqSet = new Set(dismissedNgoReqIds.map(Number))
   const visibleNgoRequests = ngoRequests.filter((req) => {
+    if (dismissedNgoReqSet.has(Number(req.id))) return false
     if (!req.status || req.status === 'Open') return true
     return matchesOwner(req.acceptedByDonorEmail, req.acceptedByDonorUid, profile)
   })
@@ -410,10 +439,30 @@ function DonorForm({ language = 'en', profile }) {
       return
     }
 
-    const finalQty = Number(quantity)
+    const cleanedItems = foodItems.map((row) => ({
+      name: row.name.trim(),
+      plates: Number(row.plates)
+    }))
+    if (cleanedItems.some((row) => !row.name || !Number.isFinite(row.plates) || row.plates < 1)) {
+      setFeedback({
+        text: t(
+          'Please enter a food name and valid plate count (at least 1) for every item.',
+          'कृपया हर भोजन आइटम का नाम और कम से कम 1 थाली दर्ज करें।'
+        ),
+        isError: true
+      })
+      return
+    }
+
+    const combinedFoodName =
+      cleanedItems.length === 1
+        ? cleanedItems[0].name
+        : cleanedItems.map((row) => `${row.name} (${row.plates})`).join(', ')
+    const finalQty = cleanedItems.reduce((sum, row) => sum + row.plates, 0)
+
     const newDonation = {
       id: Date.now(),
-      foodName: foodName.trim(),
+      foodName: combinedFoodName,
       quantity: finalQty,
       category,
       dietary,
@@ -448,8 +497,8 @@ function DonorForm({ language = 'en', profile }) {
       isError: false
     })
 
-    setFoodName('')
-    setQuantity('')
+    setItemCount(1)
+    setFoodItems([{ name: '', plates: '' }])
     setCategory('Cooked Food')
     setDietary('Vegetarian')
     setStorage('Hot Box / Insulated')
@@ -463,7 +512,7 @@ function DonorForm({ language = 'en', profile }) {
     e.target.reset()
   }
 
-  const filteredDonations = myDonations
+  const filteredDonations = visibleDonations
     .filter((item) => {
       const matchesSearch =
         item.foodName.toLowerCase().includes(search.toLowerCase()) ||
@@ -552,14 +601,62 @@ function DonorForm({ language = 'en', profile }) {
               )}
             </div>
 
-            <label>{t('Food Name / Dish', 'भोजन का नाम')}</label>
-            <input
-              type="text"
-              placeholder={t('e.g. Dal Tadka, Jeera Rice & Roti', 'जैसे: दाल तड़का, जीरा राइस व रोटी')}
-              value={foodName}
-              onChange={(e) => setFoodName(e.target.value)}
-              required
-            />
+            <label htmlFor="donor-item-count">
+              {t('How many food items?', 'कितने भोजन आइटम?')}
+            </label>
+            <div className="donor-qty-wrap">
+              <div className="donor-item-count-row">
+                <input
+                  id="donor-item-count"
+                  type="number"
+                  min="1"
+                  max="15"
+                  value={itemCount}
+                  onChange={(e) => handleItemCountChange(e.target.value)}
+                  required
+                />
+                <div className="donor-qty-chips">
+                  {[1, 2, 3, 4, 5].map((cnt) => (
+                    <button
+                      key={cnt}
+                      type="button"
+                      className={`qty-chip ${itemCount === cnt ? 'is-selected' : ''}`}
+                      onClick={() => handleItemCountChange(cnt)}
+                    >
+                      {cnt} {cnt === 1 ? t('item', 'आइटम') : t('items', 'आइटम')}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <label>{t('Food Items & Plates', 'भोजन और थालियाँ')}</label>
+            <div className="donor-food-items-box">
+              {foodItems.map((entry, idx) => (
+                <div className="donor-food-item-row" key={idx}>
+                  <span className="donor-item-index">#{idx + 1}</span>
+                  <input
+                    type="text"
+                    placeholder={t(`Food item ${idx + 1} (e.g. Dal Tadka)`, `भोजन ${idx + 1} (जैसे: दाल तड़का)`)}
+                    value={entry.name}
+                    onChange={(e) => handleFoodItemChange(idx, 'name', e.target.value)}
+                    required
+                  />
+                  <input
+                    type="number"
+                    min="1"
+                    className="donor-item-plates-input"
+                    placeholder={t('Plates', 'थालियाँ')}
+                    value={entry.plates}
+                    onChange={(e) => handleFoodItemChange(idx, 'plates', e.target.value)}
+                    required
+                  />
+                </div>
+              ))}
+              <div className="donor-total-plates-pill">
+                🍽️ {t('Total Plates', 'कुल थालियाँ')}: <strong>{totalFormPlates}</strong>
+              </div>
+            </div>
 
             <label>{t('Dietary Category', 'आहार श्रेणी')}</label>
             <select value={dietary} onChange={(e) => setDietary(e.target.value)}>
@@ -585,30 +682,6 @@ function DonorForm({ language = 'en', profile }) {
               <option value="Refrigerated / Chilled">{t('Refrigerated / Chilled', 'फ्रिज / ठंडा')}</option>
               <option value="Room Temperature">{t('Room Temperature (Covered)', 'सामान्य तापमान (ढका हुआ)')}</option>
             </select>
-
-            <label>{t('Estimated Plates', 'अनुमानित थालियाँ')}</label>
-            <div className="donor-qty-wrap">
-              <input
-                type="number"
-                placeholder={t('Enter quantity in plates', 'थालियों की संख्या लिखें')}
-                value={quantity}
-                onChange={(e) => setQuantity(e.target.value)}
-                min="1"
-                required
-              />
-              <div className="donor-qty-chips">
-                {[20, 50, 80, 120].map((preset) => (
-                  <button
-                    key={preset}
-                    type="button"
-                    className="qty-chip"
-                    onClick={() => setQuantity(String(preset))}
-                  >
-                    {preset} {t('plates', 'प्लेट')}
-                  </button>
-                ))}
-              </div>
-            </div>
 
             <label>{t('Cooking Time', 'पकाने का समय')}</label>
             <input
@@ -725,6 +798,18 @@ function DonorForm({ language = 'en', profile }) {
 
                   return (
                     <article className="food-card ngo-req-card" key={req.id}>
+                      <button
+                        type="button"
+                        className="card-dismiss-x"
+                        aria-label={t('Remove NGO request from dashboard', 'इस अनुरोध को डैशबोर्ड से हटाएँ')}
+                        title={t('Remove permanently from your dashboard', 'अपने डैशबोर्ड से स्थायी रूप से हटाएँ')}
+                        onClick={() => {
+                          if (openInlineOfferId === req.id) setOpenInlineOfferId(null)
+                          dismissNgoRequest(req.id)
+                        }}
+                      >
+                        ✕
+                      </button>
                       <div className="food-card-badges">
                         <span
                           className={`urgency-badge ${
@@ -843,6 +928,15 @@ function DonorForm({ language = 'en', profile }) {
                 const expired = getSafeUntil(item) <= now
                 return (
                   <div className="food-card" key={item.id}>
+                    <button
+                      type="button"
+                      className="card-dismiss-x"
+                      aria-label={t('Remove donation card from dashboard', 'दान कार्ड डैशबोर्ड से हटाएँ')}
+                      title={t('Remove from dashboard (keeps your donated plates & impact totals)', 'डैशबोर्ड से हटाएँ (आपकी कुल दान की थालियाँ और प्रभाव गिनती सुरक्षित रहेगी)')}
+                      onClick={() => archiveDonationForDonor(item.id)}
+                    >
+                      ✕
+                    </button>
                     <img src={item.photoURL} alt={item.foodName} />
 
                     <div className="food-card-badges">
@@ -998,10 +1092,11 @@ function DonorForm({ language = 'en', profile }) {
 
                       <button
                         type="button"
-                        onClick={() => deleteDonation(item.id)}
+                        onClick={() => archiveDonationForDonor(item.id)}
                         className="delete-btn"
+                        title={t('Remove from dashboard without reducing donated plate or impact counts', 'दान थालियाँ या प्रभाव गिनती कम किए बिना कार्ड हटाएँ')}
                       >
-                        {t('Delete', 'हटाएँ')}
+                        {t('Remove Card', 'कार्ड हटाएँ')}
                       </button>
                     </div>
                   </div>
