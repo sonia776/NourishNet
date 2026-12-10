@@ -237,7 +237,7 @@ function NGO({ language = 'en', profile }) {
         <div><span>🍱</span><strong>{allAvailable.length}</strong>{t('Available Nearby', 'आस-पास उपलब्ध')}</div>
         <div>
           <span>🚚</span>
-          <strong>{accepted.filter((i) => i.status !== 'Delivered').length}</strong>
+          <strong>{accepted.filter((i) => i.status !== 'Delivered' && getSafeUntil(i) > now).length}</strong>
           {t('In Progress', 'प्रक्रिया में')}
         </div>
         <div>
@@ -574,6 +574,7 @@ function NGO({ language = 'en', profile }) {
                   (item.volunteerEmail ? item.volunteerEmail.split('@')[0] : '') ||
                   t('Assigned Volunteer', 'निर्धारित स्वयंसेवक')
                 ).trim()
+                const volunteerPhone = (item.volunteerPhone || '').trim()
                 return (
                   <div className="volunteer-arrival-badge">
                     <span>🚴</span>
@@ -595,6 +596,14 @@ function NGO({ language = 'en', profile }) {
                           {t('Delivered by', 'डिलीवर किया गया')}: <strong>{volunteerDisplay}</strong>
                         </>
                       )}
+                      {volunteerPhone && (
+                        <div style={{ marginTop: '3px', fontSize: '12.5px' }}>
+                          📞 {t('Volunteer Contact', 'स्वयंसेवक नंबर')}:{' '}
+                          <a href={`tel:${volunteerPhone}`} style={{ color: 'inherit', fontWeight: 700 }}>
+                            {volunteerPhone}
+                          </a>
+                        </div>
+                      )}
                     </div>
                   </div>
                 )
@@ -602,19 +611,27 @@ function NGO({ language = 'en', profile }) {
               {item.status !== 'Delivered' && (
                 <SafeCountdown item={item} now={now} hindi={hindi} />
               )}
-              {item.status === 'Picked Up' && item.volunteer && (
-                <div className="ngo-otp">
-                  <p style={{ margin: 0 }}>
-                    {t('Delivery OTP (tell the volunteer)', 'डिलीवरी OTP (स्वयंसेवक को बताएँ)')}:{' '}
-                    <strong>{item.deliveryOTP}</strong>
-                  </p>
-                  <small style={{ display: 'block', marginTop: '4px', opacity: 0.85 }}>
-                    ✉️ {ngoEmail
-                      ? t(`Sent to your login email (${ngoEmail}) — do not share with anyone else.`, `आपके लॉगिन ईमेल (${ngoEmail}) पर भी भेजा गया — किसी और से साझा न करें।`)
-                      : t('Do not share with anyone except the assigned volunteer.', 'केवल निर्धारित स्वयंसेवक को ही बताएँ, किसी और से साझा न करें।')}
-                  </small>
-                </div>
-              )}
+              {item.status === 'Picked Up' && item.volunteer && (() => {
+                const volunteerDisplay = (
+                  item.volunteerName ||
+                  (item.volunteerEmail ? item.volunteerEmail.split('@')[0] : '') ||
+                  t('Assigned Volunteer', 'निर्धारित स्वयंसेवक')
+                ).trim()
+                return (
+                  <div className="ngo-otp">
+                    <p style={{ margin: 0 }}>
+                      {t('Delivery OTP', 'डिलीवरी OTP')}:{' '}
+                      <strong>{item.deliveryOTP}</strong>
+                    </p>
+                    <small style={{ display: 'block', marginTop: '4px', opacity: 0.9 }}>
+                      🔒 {t(
+                        `Share this OTP with ${volunteerDisplay} when they arrive for delivery — do not share with anyone else.`,
+                        `डिलीवरी के समय यह OTP केवल ${volunteerDisplay} को ही बताएँ — किसी और से साझा न करें।`
+                      )}
+                    </small>
+                  </div>
+                )
+              })()}
               {item.status === 'Delivered' && (
                 <p className="ngo-impact-tag">
                   ♻️ ~{(Number(item.quantity || 0) * 0.35).toFixed(1)} kg {t('saved', 'बचाया')} · ~{(Number(item.quantity || 0) * 0.875).toFixed(1)} kg CO₂e

@@ -206,7 +206,7 @@ function PickupDeliveryMapPreview({ route, item, now, hindi }) {
         <strong>🗺️ {t('Pickup → Delivery Route Map', 'पिकअप से डिलीवरी रूट मैप')}</strong>
         {route.distanceKm != null ? (
           <span className="vol-map-metric">
-            📏 ~{route.distanceKm} km · 🛵 ~{route.estimatedMinutes} min
+            📏 ~{route.distanceKm} km
           </span>
         ) : (
           <span className="vol-map-metric">{t('Pickup Pin Only', 'केवल पिकअप लोकेशन')}</span>
@@ -388,7 +388,7 @@ function RouteComparisonBox({ item, route, hindi }) {
         <span className="vol-connector-line" />
         <span className="vol-distance-pill">
           {route.distanceKm != null
-            ? `📏 ~${route.distanceKm} km · 🛵 ~${route.estimatedMinutes} min`
+            ? `📏 ~${route.distanceKm} km`
             : t('📏 Delivery NGO address pending', '📏 NGO पता लंबित')}
         </span>
         <span className="vol-connector-line" />
@@ -563,7 +563,8 @@ function Volunteer({ language = 'en', profile }) {
                       volunteer: true,
                       volunteerEmail: volEmail,
                       volunteerUid: volUid,
-                      volunteerName: profile?.name || volEmail.split('@')[0] || 'RE:PLATE Volunteer'
+                      volunteerName: profile?.name || volEmail.split('@')[0] || 'RE:PLATE Volunteer',
+                      volunteerPhone: profile?.phone || ''
                     })
                   }}
                 >
@@ -656,7 +657,8 @@ function Volunteer({ language = 'en', profile }) {
                           if (getSafeUntil(item) <= Date.now()) return
                           updateDonation(item.id, {
                             status: 'Picked Up',
-                            volunteerName: item.volunteerName || profile?.name || volEmail.split('@')[0] || 'RE:PLATE Volunteer'
+                            volunteerName: item.volunteerName || profile?.name || volEmail.split('@')[0] || 'RE:PLATE Volunteer',
+                            volunteerPhone: item.volunteerPhone || profile?.phone || ''
                           })
                         }}
                         hindi={hindi}
@@ -671,7 +673,8 @@ function Volunteer({ language = 'en', profile }) {
                           volunteer: false,
                           volunteerEmail: '',
                           volunteerUid: '',
-                          volunteerName: ''
+                          volunteerName: '',
+                          volunteerPhone: ''
                         })
                       }
                     >

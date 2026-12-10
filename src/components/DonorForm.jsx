@@ -969,11 +969,6 @@ function DonorForm({ language = 'en', profile }) {
                           ? t('Expired — Pickup Blocked', 'समय समाप्त — पिकअप बंद')
                           : item.status || 'Available'}
                       </strong>
-                      {item.acceptedBy && (
-                        <span>
-                          {' '}· {t('Accepted by', 'स्वीकारकर्ता')}: <strong>{item.acceptedBy}</strong>
-                        </span>
-                      )}
                     </p>
 
                     {item.acceptedBy && (
@@ -988,6 +983,7 @@ function DonorForm({ language = 'en', profile }) {
                         (item.volunteerEmail ? item.volunteerEmail.split('@')[0] : '') ||
                         t('Assigned Volunteer', 'निर्धारित स्वयंसेवक')
                       ).trim()
+                      const volunteerPhone = (item.volunteerPhone || '').trim()
                       return (
                         <div className="volunteer-arrival-badge">
                           <span>🚴</span>
@@ -1009,24 +1005,40 @@ function DonorForm({ language = 'en', profile }) {
                                 {t('Delivered by', 'डिलीवर किया गया')}: <strong>{volunteerDisplay}</strong>
                               </>
                             )}
+                            {volunteerPhone && (
+                              <div style={{ marginTop: '3px', fontSize: '12.5px' }}>
+                                📞 {t('Volunteer Contact', 'स्वयंसेवक नंबर')}:{' '}
+                                <a href={`tel:${volunteerPhone}`} style={{ color: 'inherit', fontWeight: 700 }}>
+                                  {volunteerPhone}
+                                </a>
+                              </div>
+                            )}
                           </div>
                         </div>
                       )
                     })()}
 
-                    {item.status === 'Assigned' && !expired && (
-                      <div className="ngo-otp">
-                        <p style={{ margin: 0 }}>
-                          {t('Pickup OTP (tell the volunteer)', 'पिकअप OTP (स्वयंसेवक को बताएँ)')}:{' '}
-                          <strong>{item.pickupOTP}</strong>
-                        </p>
-                        <small style={{ display: 'block', marginTop: '4px', opacity: 0.85 }}>
-                          ✉️ {donorEmail
-                            ? t(`Sent to your login email (${donorEmail}) — do not share with anyone else.`, `आपके लॉगिन ईमेल (${donorEmail}) पर भी भेजा गया — किसी और से साझा न करें।`)
-                            : t('Do not share with anyone except the assigned volunteer.', 'केवल निर्धारित स्वयंसेवक को ही बताएँ, किसी और से साझा न करें।')}
-                        </small>
-                      </div>
-                    )}
+                    {item.status === 'Assigned' && !expired && (() => {
+                      const volunteerDisplay = (
+                        item.volunteerName ||
+                        (item.volunteerEmail ? item.volunteerEmail.split('@')[0] : '') ||
+                        t('Assigned Volunteer', 'निर्धारित स्वयंसेवक')
+                      ).trim()
+                      return (
+                        <div className="ngo-otp">
+                          <p style={{ margin: 0 }}>
+                            {t('Pickup OTP', 'पिकअप OTP')}:{' '}
+                            <strong>{item.pickupOTP}</strong>
+                          </p>
+                          <small style={{ display: 'block', marginTop: '4px', opacity: 0.9 }}>
+                            🔒 {t(
+                              `Share this OTP with ${volunteerDisplay} when they arrive for pickup — do not share with anyone else.`,
+                              `पिकअप के समय यह OTP केवल ${volunteerDisplay} को ही बताएँ — किसी और से साझा न करें।`
+                            )}
+                          </small>
+                        </div>
+                      )
+                    })()}
 
                     {!expired && item.status !== 'Delivered' && (
                       <div className="donor-match-wrap">

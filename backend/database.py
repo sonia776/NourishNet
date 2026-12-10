@@ -163,9 +163,10 @@ def _normalize_donation(raw: dict[str, Any]) -> dict[str, Any]:
 def _build_ngo_address_lookup_from_rows(
     ngo_reqs: list[dict[str, Any]],
     users: list[dict[str, Any]],
-) -> tuple[dict[int, str], dict[str, str]]:
+) -> tuple[dict[int, str], dict[str, str], dict[str, dict[str, str]]]:
     req_by_id: dict[int, str] = {}
     addr_by_name: dict[str, str] = {}
+    vol_by_email: dict[str, dict[str, str]] = {}
 
     for row in ngo_reqs:
         loc = str(row.get("location") or "").strip()
@@ -180,7 +181,16 @@ def _build_ngo_address_lookup_from_rows(
             addr_by_name[name_key] = loc
 
     for row in users:
-        if str(row.get("role") or "").strip().lower() != "ngo":
+        role_lower = str(row.get("role") or "").strip().lower()
+        if role_lower == "volunteer":
+            email_key = str(row.get("email") or "").strip().lower()
+            if email_key:
+                vol_by_email[email_key] = {
+                    "name": str(row.get("name") or "").strip(),
+                    "phone": str(row.get("phone") or "").strip(),
+                }
+            continue
+        if role_lower != "ngo":
             continue
         norm_u = _normalize_user(row)
         rd = norm_u.get("roleDetails") or {}
@@ -194,14 +204,24 @@ def _build_ngo_address_lookup_from_rows(
         if user_key and user_key not in addr_by_name:
             addr_by_name[user_key] = addr
 
-    return req_by_id, addr_by_name
+    return req_by_id, addr_by_name, vol_by_email
 
 
 def _resolve_ngo_address(
     data: dict[str, Any],
     req_by_id: dict[int, str],
     addr_by_name: dict[str, str],
+    vol_by_email: dict[str, dict[str, str]] | None = None,
 ) -> dict[str, Any]:
+    if vol_by_email:
+        vol_email = str(data.get("volunteerEmail") or "").strip().lower()
+        if vol_email and vol_email in vol_by_email:
+            v_info = vol_by_email[vol_email]
+            if v_info.get("phone"):
+                data["volunteerPhone"] = v_info["phone"]
+            if v_info.get("name") and not data.get("volunteerName"):
+                data["volunteerName"] = v_info["name"]
+
     existing = str(data.get("acceptedByAddress") or "").strip()
     if existing:
         return data
@@ -226,7 +246,7 @@ def _resolve_ngo_address(
     return data
 
 
-def _load_ngo_address_lookup() -> tuple[dict[int, str], dict[str, str]]:
+def _load_ngo_address_lookup() -> tuple[dict[int, str], dict[str, str], dict[str, dict[str, str]]]:
     if is_supabase_configured():
         reqs = sb_select_rows(
             "ngo_requests",
@@ -234,7 +254,7 @@ def _load_ngo_address_lookup() -> tuple[dict[int, str], dict[str, str]]:
         )
         users = sb_select_rows(
             "users",
-            {"select": "name,city,role,roleDetails"},
+            {"select": "email,phone,name,city,role,roleDetails"},
         )
         return _build_ngo_address_lookup_from_rows(reqs, users)
 
@@ -248,7 +268,7 @@ def _load_ngo_address_lookup() -> tuple[dict[int, str], dict[str, str]]:
         users = [
             dict(r)
             for r in conn.execute(
-                "SELECT name, city, role, roleDetails FROM users WHERE lower(role) = 'ngo'"
+                "SELECT email, phone, name, city, role, roleDetails FROM users WHERE lower(role) IN ('ngo', 'volunteer')"
             ).fetchall()
         ]
     return _build_ngo_address_lookup_from_rows(reqs, users)
@@ -274,6 +294,7 @@ _DONATION_OWNER_KEYS = (
     "volunteerEmail",
     "volunteerUid",
     "volunteerName",
+    "volunteerPhone",
     "rejectedByEmail",
     "rejectedByUid",
 )
@@ -982,13 +1003,14 @@ def list_donations() -> list[dict[str, Any]]:
                     "SELECT * FROM donations ORDER BY createdAt DESC, id DESC"
                 ).fetchall()
             ]
-    req_by_id, addr_by_name = _load_ngo_address_lookup()
+    req_by_id, addr_by_name, vol_by_email = _load_ngo_address_lookup()
     ownership = _load_ownership()
     return [
-        _merge_owner_meta(
-            "donations",
-            _resolve_ngo_address(_normalize_donation(r), req_by_id, addr_by_name),
-            ownership,
+        _resolve_ngo_address(
+            _merge_owner_meta("donations", _normalize_donation(r), ownership),
+            req_by_id,
+            addr_by_name,
+            vol_by_email,
         )
         for r in rows
     ]
@@ -1065,12 +1087,13 @@ def create_donation(payload: dict[str, Any]) -> dict[str, Any]:
     if owner_updates:
         _set_owner_meta("donations", donation_id, owner_updates)
 
-    req_by_id, addr_by_name = _load_ngo_address_lookup()
+    req_by_id, addr_by_name, vol_by_email = _load_ngo_address_lookup()
     ownership = _load_ownership()
-    created = _merge_owner_meta(
-        "donations",
-        _resolve_ngo_address(_normalize_donation(raw), req_by_id, addr_by_name),
-        ownership,
+    created = _resolve_ngo_address(
+        _merge_owner_meta("donations", _normalize_donation(raw), ownership),
+        req_by_id,
+        addr_by_name,
+        vol_by_email,
     )
     target_ngo_email = str(created.get("targetNgoEmail") or "").strip().lower()
     donor_email = str(created.get("donorEmail") or "").strip().lower()
@@ -1156,11 +1179,12 @@ def update_donation(donation_id: int, changes: dict[str, Any]) -> Optional[dict[
                 ).fetchone()
             if not row:
                 return None
-            req_by_id, addr_by_name = _load_ngo_address_lookup()
-            return _merge_owner_meta(
-                "donations",
-                _resolve_ngo_address(_normalize_donation(dict(row)), req_by_id, addr_by_name),
-                _load_ownership(),
+            req_by_id, addr_by_name, vol_by_email = _load_ngo_address_lookup()
+            return _resolve_ngo_address(
+                _merge_owner_meta("donations", _normalize_donation(dict(row)), _load_ownership()),
+                req_by_id,
+                addr_by_name,
+                vol_by_email,
             )
 
         with _connect() as conn:
@@ -1195,12 +1219,13 @@ def update_donation(donation_id: int, changes: dict[str, Any]) -> Optional[dict[
         data["donations"][sid] = entry
         _set_json_setting(_OWNERSHIP_KEY, data)
 
-    req_by_id, addr_by_name = _load_ngo_address_lookup()
+    req_by_id, addr_by_name, vol_by_email = _load_ngo_address_lookup()
     ownership = _load_ownership()
-    updated = _merge_owner_meta(
-        "donations",
-        _resolve_ngo_address(_normalize_donation(raw), req_by_id, addr_by_name),
-        ownership,
+    updated = _resolve_ngo_address(
+        _merge_owner_meta("donations", _normalize_donation(raw), ownership),
+        req_by_id,
+        addr_by_name,
+        vol_by_email,
     )
     _emit_donation_notifications(
         donation_id=donation_id,

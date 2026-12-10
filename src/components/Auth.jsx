@@ -1096,6 +1096,36 @@ function Auth({ language = "en", onBackHome }) {
             role={userRole}
             language={language}
             onLogout={handleLogout}
+            onProfileUpdate={async (updatedFields) => {
+              if (!profile) return null;
+              const correctedRole = normalizeRole(profile?.role || userRole);
+              const nextProfile = {
+                ...profile,
+                role: correctedRole,
+                name: profile.name,
+                email: profile.email,
+                createdAt: profile.createdAt,
+                phone: updatedFields?.phone !== undefined ? String(updatedFields.phone).trim() : profile.phone || "",
+                ...(correctedRole === "Volunteer"
+                  ? {
+                      city: updatedFields?.city !== undefined ? String(updatedFields.city).trim() : profile.city || "",
+                      roleDetails: {
+                        ...(profile.roleDetails || {}),
+                        ...(updatedFields?.roleDetails || {}),
+                      },
+                    }
+                  : {}),
+              };
+              saveLocalProfile(nextProfile);
+              saveActiveSession({ user, profile: nextProfile });
+              setActiveUser(nextProfile);
+              setProfile(nextProfile);
+              await Promise.allSettled([
+                syncUserProfileToBackend(nextProfile),
+                user?.uid ? tryFirestoreWrite(user.uid, nextProfile) : Promise.resolve(),
+              ]);
+              return nextProfile;
+            }}
           />
         )}
       </div>

@@ -128,7 +128,7 @@ function InteractiveLeafletMap({ origin, pickupStops, deliveryStops, viewMode, h
             `<strong>🟢 ${escapeHtml(t(`Delivery #${d.sequence}`, `डिलीवरी #${d.sequence}`))}: ${escapeHtml(d.ngoName)}</strong><br/>` +
               `📍 ${escapeHtml(d.location)}<br/>` +
               `🍽️ ${escapeHtml(d.totalPlates)} ${escapeHtml(t('plates', 'प्लेट'))} (${escapeHtml((d.items || []).join(', '))})<br/>` +
-              `📏 +${escapeHtml(d.distanceFromPrevKm)} km · ~${escapeHtml(d.etaMinutes)} min`
+              `📏 +${escapeHtml(d.distanceFromPrevKm)} km`
           )
           .addTo(group)
         boundsPts.push([d.lat, d.lng])
@@ -329,7 +329,7 @@ function RouteMap({ language = 'en', profile }) {
             <div className="ngo-section-head">
               <div>
                 <h3>
-                  🚚 {t(`Trip Batch #${batch.batchNumber}`, `ट्रिप बैच #${batch.batchNumber}`)} · {batch.totalDistanceKm} km · ~{batch.estimatedDriveMin} min
+                  🚚 {t(`Trip Batch #${batch.batchNumber}`, `ट्रिप बैच #${batch.batchNumber}`)} · {batch.totalDistanceKm} km
                 </h3>
                 <div className="route-batch-metrics">
                   <span className="route-metric-pill is-pickup">
@@ -403,7 +403,7 @@ function RouteMap({ language = 'en', profile }) {
                         <div>
                           <strong>{stop.foodName}</strong> ({stop.quantity} {t('plates', 'प्लेट')})
                           <p className="food-meta">
-                            📍 {stop.location} · +{stop.distanceFromPrevKm} km (~{stop.etaMinutes} min) · ⏱️ {stop.minutesSafeLeft}m left
+                            📍 {stop.location} · +{stop.distanceFromPrevKm} km · ⏱️ {stop.minutesSafeLeft}m left
                           </p>
                         </div>
                         <span className={`urgency-badge ${stop.urgency === 'High' ? 'urgency-high' : stop.urgency === 'Medium' ? 'urgency-mid' : 'urgency-ok'}`}>
@@ -440,7 +440,7 @@ function RouteMap({ language = 'en', profile }) {
                           <div>
                             <strong>{drop.ngoName}</strong> ({drop.totalPlates} {t('plates', 'प्लेट')})
                             <p className="food-meta">
-                              📍 {drop.location} · +{drop.distanceFromPrevKm} km (~{drop.etaMinutes} min)
+                              📍 {drop.location} · +{drop.distanceFromPrevKm} km
                             </p>
                             <p className="food-meta">🍱 {(drop.items || []).join(' · ')}</p>
                           </div>
