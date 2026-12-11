@@ -100,6 +100,7 @@ function InteractiveLeafletMap({ origin, pickupStops, deliveryStops, viewMode, h
             `<strong>🟠 ${escapeHtml(t(`Pickup #${s.sequence}`, `पिकअप #${s.sequence}`))}: ${escapeHtml(s.foodName)}</strong><br/>` +
               `${escapeHtml(s.quantity)} ${escapeHtml(t('plates', 'प्लेट'))}<br/>` +
               `📍 ${escapeHtml(s.location)}<br/>` +
+              (s.donorPhone ? `📞 ${escapeHtml(t('Donor', 'डोनर'))}: ${escapeHtml(s.donorPhone)}<br/>` : '') +
               `⏱️ ${escapeHtml(s.minutesSafeLeft)}m safe · +${escapeHtml(s.distanceFromPrevKm)} km`
           )
           .addTo(group)
@@ -127,6 +128,7 @@ function InteractiveLeafletMap({ origin, pickupStops, deliveryStops, viewMode, h
           .bindPopup(
             `<strong>🟢 ${escapeHtml(t(`Delivery #${d.sequence}`, `डिलीवरी #${d.sequence}`))}: ${escapeHtml(d.ngoName)}</strong><br/>` +
               `📍 ${escapeHtml(d.location)}<br/>` +
+              (d.ngoPhone ? `📞 ${escapeHtml(t('NGO', 'NGO'))}: ${escapeHtml(d.ngoPhone)}<br/>` : '') +
               `🍽️ ${escapeHtml(d.totalPlates)} ${escapeHtml(t('plates', 'प्लेट'))} (${escapeHtml((d.items || []).join(', '))})<br/>` +
               `📏 +${escapeHtml(d.distanceFromPrevKm)} km`
           )
@@ -404,6 +406,14 @@ function RouteMap({ language = 'en', profile }) {
                           <strong>{stop.foodName}</strong> ({stop.quantity} {t('plates', 'प्लेट')})
                           <p className="food-meta">
                             📍 {stop.location} · +{stop.distanceFromPrevKm} km · ⏱️ {stop.minutesSafeLeft}m left
+                            {stop.donorPhone && (
+                              <>
+                                {' · '}📞{' '}
+                                <a href={`tel:${stop.donorPhone}`} className="vol-phone-link">
+                                  {stop.donorPhone}
+                                </a>
+                              </>
+                            )}
                           </p>
                         </div>
                         <span className={`urgency-badge ${stop.urgency === 'High' ? 'urgency-high' : stop.urgency === 'Medium' ? 'urgency-mid' : 'urgency-ok'}`}>
@@ -441,6 +451,14 @@ function RouteMap({ language = 'en', profile }) {
                             <strong>{drop.ngoName}</strong> ({drop.totalPlates} {t('plates', 'प्लेट')})
                             <p className="food-meta">
                               📍 {drop.location} · +{drop.distanceFromPrevKm} km
+                              {drop.ngoPhone && (
+                                <>
+                                  {' · '}📞{' '}
+                                  <a href={`tel:${drop.ngoPhone}`} className="vol-phone-link">
+                                    {drop.ngoPhone}
+                                  </a>
+                                </>
+                              )}
                             </p>
                             <p className="food-meta">🍱 {(drop.items || []).join(' · ')}</p>
                           </div>

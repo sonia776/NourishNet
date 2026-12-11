@@ -112,6 +112,33 @@
 .vol-dashboard .countdown.urgent { color: #b45309; }
 .vol-dashboard .countdown.expired { color: #b3261e; }
 
+.vol-phone-row {
+  margin-top: 4px;
+  font-size: 13px;
+  color: #163e28;
+}
+
+.vol-phone-link {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #e6f4eb;
+  border: 1px solid #b8dec6;
+  color: #164b30;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.vol-phone-link:hover {
+  background: #d3ecd9;
+  text-decoration: underline;
+}
+
+.vol-phone-missing {
+  color: #6b7b70;
+  font-style: italic;
+}
+
 @media (max-width: 600px) {
   .vol-panel { padding: 16px; }
   .vol-grid { grid-template-columns: 1fr; }

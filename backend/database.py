@@ -163,64 +163,149 @@ def _normalize_donation(raw: dict[str, Any]) -> dict[str, Any]:
 def _build_ngo_address_lookup_from_rows(
     ngo_reqs: list[dict[str, Any]],
     users: list[dict[str, Any]],
-) -> tuple[dict[int, str], dict[str, str], dict[str, dict[str, str]]]:
+) -> tuple[dict[int, str], dict[str, str], dict[str, Any]]:
     req_by_id: dict[int, str] = {}
     addr_by_name: dict[str, str] = {}
     vol_by_email: dict[str, dict[str, str]] = {}
+    users_by_email: dict[str, dict[str, str]] = {}
+    donor_phone_by_org: dict[str, str] = {}
+    ngo_phone_by_name: dict[str, str] = {}
+    req_phone_by_id: dict[int, str] = {}
 
     for row in ngo_reqs:
         loc = str(row.get("location") or "").strip()
-        if not loc:
-            continue
+        phone = str(row.get("contactPhone") or "").strip()
         try:
-            req_by_id[int(row["id"])] = loc
+            rid = int(row["id"])
         except (TypeError, ValueError, KeyError):
-            pass
+            rid = None
+        if rid is not None:
+            if loc:
+                req_by_id[rid] = loc
+            if phone:
+                req_phone_by_id[rid] = phone
         name_key = str(row.get("ngoName") or "").strip().lower()
-        if name_key and name_key not in addr_by_name:
+        if name_key and loc and name_key not in addr_by_name:
             addr_by_name[name_key] = loc
+        if name_key and phone and name_key not in ngo_phone_by_name:
+            ngo_phone_by_name[name_key] = phone
 
     for row in users:
         role_lower = str(row.get("role") or "").strip().lower()
+        email_key = str(row.get("email") or "").strip().lower()
+        user_phone = str(row.get("phone") or "").strip()
+        user_name = str(row.get("name") or "").strip()
+
+        if email_key:
+            users_by_email[email_key] = {
+                "name": user_name,
+                "phone": user_phone,
+                "role": role_lower,
+            }
+
         if role_lower == "volunteer":
-            email_key = str(row.get("email") or "").strip().lower()
             if email_key:
                 vol_by_email[email_key] = {
-                    "name": str(row.get("name") or "").strip(),
-                    "phone": str(row.get("phone") or "").strip(),
+                    "name": user_name,
+                    "phone": user_phone,
                 }
             continue
-        if role_lower != "ngo":
-            continue
+
         norm_u = _normalize_user(row)
         rd = norm_u.get("roleDetails") or {}
-        addr = str(rd.get("ngoAddress") or norm_u.get("city") or "").strip()
-        if not addr:
-            continue
-        ngo_key = str(rd.get("ngoName") or norm_u.get("name") or "").strip().lower()
-        user_key = str(norm_u.get("name") or "").strip().lower()
-        if ngo_key and ngo_key not in addr_by_name:
-            addr_by_name[ngo_key] = addr
-        if user_key and user_key not in addr_by_name:
-            addr_by_name[user_key] = addr
 
-    return req_by_id, addr_by_name, vol_by_email
+        if role_lower == "donor":
+            org_key = str(rd.get("organizationName") or user_name).strip().lower()
+            name_key = user_name.lower()
+            if org_key and user_phone and org_key not in donor_phone_by_org:
+                donor_phone_by_org[org_key] = user_phone
+            if name_key and user_phone and name_key not in donor_phone_by_org:
+                donor_phone_by_org[name_key] = user_phone
+            continue
+
+        if role_lower != "ngo":
+            continue
+
+        addr = str(rd.get("ngoAddress") or norm_u.get("city") or "").strip()
+        ngo_key = str(rd.get("ngoName") or user_name).strip().lower()
+        user_key = user_name.lower()
+        if addr:
+            if ngo_key and ngo_key not in addr_by_name:
+                addr_by_name[ngo_key] = addr
+            if user_key and user_key not in addr_by_name:
+                addr_by_name[user_key] = addr
+        if user_phone:
+            if ngo_key and ngo_key not in ngo_phone_by_name:
+                ngo_phone_by_name[ngo_key] = user_phone
+            if user_key and user_key not in ngo_phone_by_name:
+                ngo_phone_by_name[user_key] = user_phone
+
+    contact_lookup = {
+        "vol_by_email": vol_by_email,
+        "users_by_email": users_by_email,
+        "donor_phone_by_org": donor_phone_by_org,
+        "ngo_phone_by_name": ngo_phone_by_name,
+        "req_phone_by_id": req_phone_by_id,
+    }
+    return req_by_id, addr_by_name, contact_lookup
 
 
 def _resolve_ngo_address(
     data: dict[str, Any],
     req_by_id: dict[int, str],
     addr_by_name: dict[str, str],
-    vol_by_email: dict[str, dict[str, str]] | None = None,
+    contact_lookup: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    if vol_by_email:
+    if contact_lookup:
+        vol_by_email = contact_lookup.get("vol_by_email", contact_lookup)
+        users_by_email = contact_lookup.get("users_by_email", {})
+        donor_phone_by_org = contact_lookup.get("donor_phone_by_org", {})
+        ngo_phone_by_name = contact_lookup.get("ngo_phone_by_name", {})
+        req_phone_by_id = contact_lookup.get("req_phone_by_id", {})
+
         vol_email = str(data.get("volunteerEmail") or "").strip().lower()
-        if vol_email and vol_email in vol_by_email:
+        if vol_email and isinstance(vol_by_email, dict) and vol_email in vol_by_email:
             v_info = vol_by_email[vol_email]
-            if v_info.get("phone"):
-                data["volunteerPhone"] = v_info["phone"]
-            if v_info.get("name") and not data.get("volunteerName"):
-                data["volunteerName"] = v_info["name"]
+            if isinstance(v_info, dict):
+                if v_info.get("phone"):
+                    data["volunteerPhone"] = v_info["phone"]
+                if v_info.get("name") and not data.get("volunteerName"):
+                    data["volunteerName"] = v_info["name"]
+
+        # Resolve Donor Phone for Volunteer pickup contact
+        if not str(data.get("donorPhone") or "").strip():
+            donor_email = str(data.get("donorEmail") or "").strip().lower()
+            resolved_donor_phone = ""
+            if donor_email and donor_email in users_by_email:
+                resolved_donor_phone = str(users_by_email[donor_email].get("phone") or "").strip()
+            if not resolved_donor_phone:
+                org_key = str(data.get("donorOrg") or "").strip().lower()
+                if org_key:
+                    resolved_donor_phone = str(donor_phone_by_org.get(org_key) or "").strip()
+            if resolved_donor_phone:
+                data["donorPhone"] = resolved_donor_phone
+
+        # Resolve NGO Phone for Volunteer delivery contact
+        explicit_ngo_phone = str(data.get("acceptedByPhone") or data.get("ngoPhone") or "").strip()
+        if not explicit_ngo_phone:
+            ngo_email = str(data.get("acceptedByEmail") or data.get("targetNgoEmail") or "").strip().lower()
+            if ngo_email and ngo_email in users_by_email:
+                explicit_ngo_phone = str(users_by_email[ngo_email].get("phone") or "").strip()
+            if not explicit_ngo_phone and data.get("ngoRequestId") is not None:
+                try:
+                    explicit_ngo_phone = str(req_phone_by_id.get(int(data["ngoRequestId"])) or "").strip()
+                except (TypeError, ValueError):
+                    pass
+            if not explicit_ngo_phone:
+                for candidate in (data.get("acceptedBy"), data.get("targetNgo")):
+                    key = str(candidate or "").strip().lower()
+                    if key and key in ngo_phone_by_name:
+                        explicit_ngo_phone = str(ngo_phone_by_name[key] or "").strip()
+                        if explicit_ngo_phone:
+                            break
+        if explicit_ngo_phone:
+            data["acceptedByPhone"] = explicit_ngo_phone
+            data["ngoPhone"] = explicit_ngo_phone
 
     existing = str(data.get("acceptedByAddress") or "").strip()
     if existing:
@@ -246,11 +331,11 @@ def _resolve_ngo_address(
     return data
 
 
-def _load_ngo_address_lookup() -> tuple[dict[int, str], dict[str, str], dict[str, dict[str, str]]]:
+def _load_ngo_address_lookup() -> tuple[dict[int, str], dict[str, str], dict[str, Any]]:
     if is_supabase_configured():
         reqs = sb_select_rows(
             "ngo_requests",
-            {"select": "id,ngoName,location", "order": "createdAt.desc"},
+            {"select": "id,ngoName,location,contactPhone", "order": "createdAt.desc"},
         )
         users = sb_select_rows(
             "users",
@@ -262,13 +347,13 @@ def _load_ngo_address_lookup() -> tuple[dict[int, str], dict[str, str], dict[str
         reqs = [
             dict(r)
             for r in conn.execute(
-                "SELECT id, ngoName, location FROM ngo_requests ORDER BY createdAt DESC"
+                "SELECT id, ngoName, location, contactPhone FROM ngo_requests ORDER BY createdAt DESC"
             ).fetchall()
         ]
         users = [
             dict(r)
             for r in conn.execute(
-                "SELECT email, phone, name, city, role, roleDetails FROM users WHERE lower(role) IN ('ngo', 'volunteer')"
+                "SELECT email, phone, name, city, role, roleDetails FROM users"
             ).fetchall()
         ]
     return _build_ngo_address_lookup_from_rows(reqs, users)
@@ -288,8 +373,11 @@ _VERIFICATIONS_KEY = "replate_email_verifications_v1"
 _DONATION_OWNER_KEYS = (
     "donorEmail",
     "donorUid",
+    "donorPhone",
     "acceptedByEmail",
     "acceptedByUid",
+    "acceptedByPhone",
+    "ngoPhone",
     "targetNgoEmail",
     "volunteerEmail",
     "volunteerUid",

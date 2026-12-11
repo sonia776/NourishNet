@@ -25,6 +25,7 @@ function InlineNgoOfferForm({
   donorOrg,
   donorEmail,
   donorUid,
+  donorPhone,
   defaultLocation,
   t,
   onSuccess,
@@ -84,6 +85,7 @@ function InlineNgoOfferForm({
       donorOrg,
       donorEmail,
       donorUid,
+      donorPhone,
       notes: `Direct offer for ${req.ngoName} (${req.location})`,
       location: location.trim(),
       cookingTime,
@@ -196,6 +198,7 @@ function DonorForm({ language = 'en', profile }) {
 
   const donorEmail = (profile?.email || '').trim().toLowerCase()
   const donorUid = (profile?.uid || '').trim()
+  const donorPhone = (profile?.phone || '').trim()
   const defaultLocation = profile?.roleDetails?.pickupAddress || profile?.city || ''
   const donorOrg =
     profile?.roleDetails?.organizationName ||
@@ -474,6 +477,7 @@ function DonorForm({ language = 'en', profile }) {
       donorOrg,
       donorEmail,
       donorUid,
+      donorPhone,
       notes: notes.trim(),
       location: location.trim(),
       cookingTime,
@@ -878,6 +882,7 @@ function DonorForm({ language = 'en', profile }) {
                           donorOrg={donorOrg}
                           donorEmail={donorEmail}
                           donorUid={donorUid}
+                          donorPhone={donorPhone}
                           defaultLocation={defaultLocation}
                           t={t}
                           onCancel={() => setOpenInlineOfferId(`closed-${req.id}`)}

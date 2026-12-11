@@ -265,6 +265,7 @@ def _solve_delivery_phase(
             lat, lng, _ = geocode_sample(effective_addr, default_center=fallback_center)
             grouped[key] = {
                 "ngoName": ngo_name or "Partner NGO",
+                "ngoPhone": str(item.get("acceptedByPhone") or item.get("ngoPhone") or "").strip(),
                 "location": effective_addr,
                 "addressVerified": bool(delivery_addr),
                 "lat": lat,
@@ -273,6 +274,8 @@ def _solve_delivery_phase(
                 "items": [],
             }
         entry = grouped[key]
+        if not entry.get("ngoPhone"):
+            entry["ngoPhone"] = str(item.get("acceptedByPhone") or item.get("ngoPhone") or "").strip()
         qty = int(item.get("quantity") or 0)
         entry["totalPlates"] += qty
         entry["items"].append(f"{item.get('foodName', 'Meal')} ({qty}p)")
@@ -304,6 +307,7 @@ def _solve_delivery_phase(
             {
                 "sequence": seq,
                 "ngoName": node["ngoName"],
+                "ngoPhone": node.get("ngoPhone") or "",
                 "location": node["location"],
                 "addressVerified": node["addressVerified"],
                 "lat": node["lat"],
@@ -410,7 +414,9 @@ def optimize_pickup_routes(
                     "quantity": node.get("quantity"),
                     "status": node.get("status"),
                     "donorOrg": node.get("donorOrg") or "",
+                    "donorPhone": str(node.get("donorPhone") or "").strip(),
                     "acceptedBy": node.get("acceptedBy") or node.get("targetNgo") or "",
+                    "acceptedByPhone": str(node.get("acceptedByPhone") or node.get("ngoPhone") or "").strip(),
                     "acceptedByAddress": node.get("acceptedByAddress") or "",
                     "location": node.get("location"),
                     "lat": node["lat"],

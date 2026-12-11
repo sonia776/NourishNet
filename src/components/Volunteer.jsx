@@ -107,6 +107,9 @@ function resolveRouteInfo(item, ngoRequests) {
     ''
   ).trim()
 
+  const donorPhone = (item.donorPhone || '').trim()
+  const ngoPhone = (item.acceptedByPhone || item.ngoPhone || matchedReq?.contactPhone || '').trim()
+
   const serverPreview = item.routePreview
   if (
     serverPreview &&
@@ -118,6 +121,8 @@ function resolveRouteInfo(item, ngoRequests) {
       pickupAddress,
       deliveryAddress,
       ngoName,
+      donorPhone,
+      ngoPhone,
       distanceKm: serverPreview.distanceKm,
       estimatedMinutes: serverPreview.estimatedMinutes,
       pickupLat: serverPreview.pickupLat,
@@ -152,6 +157,8 @@ function resolveRouteInfo(item, ngoRequests) {
     pickupAddress,
     deliveryAddress,
     ngoName,
+    donorPhone,
+    ngoPhone,
     distanceKm,
     estimatedMinutes,
     pickupLat: pLat,
@@ -381,6 +388,16 @@ function RouteComparisonBox({ item, route, hindi }) {
           <span className="vol-stop-label">{t('PICKUP FROM DONOR', 'डोनर पिकअप पता')}</span>
           <strong>{item.donorOrg || t('RE:PLATE Donor', 'RE:PLATE डोनर')}</strong>
           <p>📍 {route.pickupAddress || t('Address not specified', 'पता उपलब्ध नहीं')}</p>
+          <p className="vol-phone-row">
+            📞 {t('Donor Phone', 'डोनर फ़ोन')}:{' '}
+            {route.donorPhone ? (
+              <a href={`tel:${route.donorPhone}`} className="vol-phone-link">
+                {route.donorPhone}
+              </a>
+            ) : (
+              <span className="vol-phone-missing">{t('Not added in profile', 'प्रोफ़ाइल में दर्ज नहीं')}</span>
+            )}
+          </p>
         </div>
       </div>
 
@@ -403,6 +420,16 @@ function RouteComparisonBox({ item, route, hindi }) {
             📍{' '}
             {route.deliveryAddress ||
               t('NGO center address not added in profile yet', 'NGO प्रोफ़ाइल में पता अभी दर्ज नहीं')}
+          </p>
+          <p className="vol-phone-row">
+            📞 {t('NGO Phone', 'NGO फ़ोन')}:{' '}
+            {route.ngoPhone ? (
+              <a href={`tel:${route.ngoPhone}`} className="vol-phone-link">
+                {route.ngoPhone}
+              </a>
+            ) : (
+              <span className="vol-phone-missing">{t('Not added in profile', 'प्रोफ़ाइल में दर्ज नहीं')}</span>
+            )}
           </p>
         </div>
       </div>
@@ -729,6 +756,23 @@ function Volunteer({ language = 'en', profile }) {
                       {route.ngoName ? `${route.ngoName} (${route.deliveryAddress || t('Address pending', 'पता लंबित')})` : route.deliveryAddress || t('Partner NGO', 'सहयोगी NGO')}
                       {route.distanceKm != null && <strong> · ~{route.distanceKm} km</strong>}
                     </p>
+                    {(route.donorPhone || route.ngoPhone) && (
+                      <p className="food-meta vol-phone-row">
+                        {route.donorPhone && (
+                          <>
+                            📞 {t('Donor', 'डोनर')}:{' '}
+                            <a href={`tel:${route.donorPhone}`} className="vol-phone-link">{route.donorPhone}</a>
+                          </>
+                        )}
+                        {route.donorPhone && route.ngoPhone && ' · '}
+                        {route.ngoPhone && (
+                          <>
+                            📞 {t('NGO', 'NGO')}:{' '}
+                            <a href={`tel:${route.ngoPhone}`} className="vol-phone-link">{route.ngoPhone}</a>
+                          </>
+                        )}
+                      </p>
+                    )}
                   </div>
                   <a
                     href={route.googleMapsUrl}

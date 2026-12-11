@@ -30,6 +30,7 @@ function NGO({ language = 'en', profile }) {
 
   const ngoEmail = (profile?.email || '').trim().toLowerCase()
   const ngoUid = (profile?.uid || '').trim()
+  const ngoPhone = (profile?.phone || '').trim()
   const ngoName =
     profile?.roleDetails?.ngoName ||
     profile?.name ||
@@ -168,6 +169,7 @@ function NGO({ language = 'en', profile }) {
       acceptedBy: ngoName,
       acceptedByEmail: ngoEmail,
       acceptedByUid: ngoUid,
+      acceptedByPhone: ngoPhone,
       acceptedByAddress: ngoAddress || ''
     })
     if (item.ngoRequestId) {
