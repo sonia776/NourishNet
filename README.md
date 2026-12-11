@@ -2,7 +2,7 @@
 
 # 🌿 RE:PLATE (NourishNet)
 
-### Real-Time Surplus Food Rescue & Verified Handover Platform
+### Surplus Food Rescue & Verified Handover Platform
 
 [![Live Website](https://img.shields.io/badge/Live_Website-Visit_App-1f643a?style=for-the-badge&logo=vercel)](https://nourish-net-five.vercel.app/)
 [![Frontend](https://img.shields.io/badge/React_19-Vite_8-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev/)
@@ -10,7 +10,7 @@
 [![Database](https://img.shields.io/badge/Supabase-PostgreSQL-3ECF8E?style=for-the-badge&logo=supabase&logoColor=white)](https://supabase.com/)
 [![Auth](https://img.shields.io/badge/Firebase-Auth_%26_Firestore-FFCA28?style=for-the-badge&logo=firebase&logoColor=black)](https://firebase.google.com/)
 
-Connecting **Food Donors**, **Partner NGOs**, and **Rescue Volunteers** with rule-based food safety windows, dual-OTP handover verification, live pickup/delivery route optimization, and bilingual (**English / हिंदी**) support.
+Connecting **Food Donors**, **Partner NGOs**, and **Rescue Volunteers** with rule-based pickup timers, OTP-confirmed handovers, live pickup/delivery routing, and bilingual (**English / हिंदी**) support.
 
 </div>
 
@@ -20,7 +20,7 @@ Connecting **Food Donors**, **Partner NGOs**, and **Rescue Volunteers** with rul
 
 **RE:PLATE (NourishNet)** helps hostels, restaurants, event caterers, and households rescue edible surplus food before spoilage and coordinate end-to-end delivery to nearby NGOs through verified volunteers.
 
-The platform opens with an animated **3D `🌿 RE:PLATE` Logo-Portal intro**, enforces strict per-account authentication and data isolation across all three roles (**Donor**, **NGO**, **Volunteer**), and syncs live updates across devices via **FastAPI + Supabase PostgreSQL**.
+The application opens with an animated **`🌿 RE:PLATE` Logo-Portal intro**, supports three role-specific dashboards (**Donor**, **NGO**, **Volunteer**), and synchronizes listings across devices via **FastAPI + Supabase PostgreSQL**.
 
 ---
 
@@ -29,54 +29,54 @@ The platform opens with an animated **3D `🌿 RE:PLATE` Logo-Portal intro**, en
 ```mermaid
 flowchart LR
     A["🍲 Donor Lists Surplus Food<br/>(Multi-item + Safety Timer)"] --> B["🏛️ NGO Matches & Accepts<br/>(Capacity + Dietary Check)"]
-    B --> C["🚴 Volunteer Confirms Pickup<br/>(Sees Donor & NGO Phone + Route)"]
-    C --> D["🔐 Pickup Handover<br/>(4-Digit Donor OTP)"]
-    D --> E["✅ NGO Delivery Verified<br/>(4-Digit NGO OTP + Photo Proof)"]
+    B --> C["🚴 Volunteer Confirms Pickup<br/>(Donor & NGO Contact + Route)"]
+    C --> D["🔐 OTP Verification<br/>(Donor Pickup Handover)"]
+    D --> E["✅ Verified Delivery<br/>(NGO OTP + Photo Proof)"]
 ```
 
 ---
 
 ## ✨ Key Implemented Features
 
-### 1. 🔐 Authentication, Security & Account Isolation
-- **Strict Role-Based Auth (`Donor`, `NGO`, `Volunteer`)**: Powered by Firebase Authentication (`Auth.jsx`) with mandatory email verification before login and Firestore security rules (`firestore.rules`).
-- **Branded Verification & Post-Login Splash**: Branded verification links/landing confirmation plus a personalized full-screen welcome screen tailored to each role before entering the dashboard.
-- **Per-Email Data Privacy**: Each logged-in Donor, NGO, and Volunteer sees only their own listings, accepted tasks, metrics, and role/email-scoped notifications with persistent read/dismiss (`✕`) tracking.
+### 1. 🔐 Authentication & Account-Scoped Views
+- **Firebase Authentication & Email Verification**: Supports Donor, NGO, and Volunteer sign-up and sign-in (`Auth.jsx`) with verified-email checks before login and Firestore security rules (`firestore.rules`).
+- **Branded Verification & Role Welcome Splash**: Customized verification confirmation feedback and a role-tailored welcome screen after sign-in.
+- **Per-Account Dashboard Filtering**: Dashboards, metrics, and notification drawers filter activity and persistent read/dismiss (`✕`) state per logged-in user account.
 
 ### 2. 🍱 Donor Portal
-- **Multi-Item Food Donations**: Add one or multiple food dishes with individual plate counts, category, dietary tag (`Vegetarian`, `Non-Vegetarian`, `Jain`), storage condition, pickup address, and food photo.
-- **Rule-Based Food Safety Countdown**: Automatically calculates safe pickup deadlines from cooking time, category, and storage method, and blocks expired food from being listed or picked up.
-- **Two-Way NGO Coordination**: View open NGO food requirements, accept/send direct food offers inline, rank best NGO matches by diet/capacity/distance (`matching.py`), and permanently dismiss or archive completed cards.
-- **Live Volunteer Tracking & Pickup OTP**: Displays assigned Volunteer's name, clickable phone number, and the 4-digit **Pickup OTP** (also emailed to the Donor's login email when SMTP is configured).
+- **Multi-Item Food Donations**: List one or more dishes with plate counts, category, dietary tag (`Vegetarian`, `Non-Vegetarian`, `Jain`), storage method, pickup address, and food photo.
+- **Rule-Based Safety Countdown**: Calculates a pickup cutoff from cooking time, food category, and storage method, and blocks expired items from listing or pickup.
+- **Two-Way NGO Coordination**: Browse open NGO requirements, send direct food offers inline, view ranked NGO matches by diet/capacity/distance (`matching.py`), and dismiss or archive cards.
+- **Volunteer Tracking & Pickup Confirmation**: Shows assigned Volunteer's name, clickable phone link, and Pickup OTP (with email alerts when mail credentials are configured).
 
 ### 3. 🏛️ Partner NGO Portal
 - **Capacity & Dietary Control**: Live capacity meter (`Used / Total / Remaining plates`) and diet filters (`All`, `Vegetarian`, `Non-Vegetarian`, `Jain`).
-- **Urgency-Ranked Food Feed**: Incoming donor food offers ranked by remaining safe time, match score, and approximate pickup distance.
-- **Post Food Requirements**: Broadcast urgent meal requirements to Donors with quantity, address, deadline, and contact phone.
-- **Delivery OTP & Photo Proof**: View assigned Volunteer details + clickable phone, share **Delivery OTP** at handover, inspect verified delivery proof photo, and archive delivered cards.
+- **Priority Food Feed**: Incoming donor offers ranked by remaining pickup time, match score, and approximate distance.
+- **Post Food Requirements**: Broadcast meal requirements to Donors with quantity, address, deadline, and contact phone.
+- **Delivery Verification**: Displays assigned Volunteer info + clickable phone link, Delivery OTP, handover proof photo, and card archiving.
 
 ### 4. 🚴 Volunteer Rescue Portal & Dual-Phase Route Map
-- **Complete Route & Contact Visibility**: Every pickup request and active rescue card shows Pickup Donor Address + **Donor Phone (`tel:`)** and Delivery NGO Address + **NGO Phone (`tel:`)** alongside estimated route distance (`~km`).
-- **Interactive Dual-Phase Route Map (`RouteMap.jsx`)**: Built with **Leaflet**, **OpenStreetMap**, and **OSRM driving geometry** (`Phase 1: Common Pickup Route` → `Phase 2: Common Delivery Route`), configurable orders-per-trip batching, urgency-weighted route optimization (`route_optimizer.py`), and direct **Google Maps** navigation links.
-- **Verified Two-Step Handover**: Enforces Donor **Pickup OTP** (`Assigned → Picked Up`) and NGO **Delivery OTP + live Photo Proof** (`Picked Up → Delivered`), blocking any expired tasks.
+- **Direct Contact & Route Clarity**: Pickup requests and active tasks display Donor Pickup Address + **clickable Donor Phone (`tel:`)** and NGO Delivery Address + **clickable NGO Phone (`tel:`)** along with estimated distance (`~km`).
+- **Interactive Dual-Phase Route Map (`RouteMap.jsx`)**: Powered by **Leaflet**, **OpenStreetMap**, and **OSRM driving geometry** (`Common Pickup Route` → `Common Delivery Route`), adjustable orders-per-trip batching, urgency-weighted routing (`route_optimizer.py`), and Google Maps navigation links.
+- **Verified Handover**: Requires OTP confirmation at pickup and NGO OTP + delivery photo proof at drop-off, while blocking expired tasks.
 
 ### 5. 📊 Impact, Notifications, Contact & Bilingual UI
-- **Impact Dashboard**: Tracks meals rescued, estimated food waste diverted (`~0.35 kg/plate`), and estimated CO₂e avoided (`~0.875 kg CO₂e/plate`).
-- **Real-Time Notification Bell**: Role/email-filtered updates with desktop alert support, unread badge, mark-all-read, and individual notification removal (`✕`).
-- **Contact Us Mailer**: Vercel serverless contact function (`api/send-contact.js` supporting Resend HTTP API & Gmail SMTP) + FastAPI endpoint (`/api/contact`) + Firestore backup.
-- **Bilingual Interface**: Instant **English / हिंदी** toggle across the landing page, auth flow, dashboards, and map views.
+- **Impact Dashboard**: Tracks meals rescued, estimated waste diverted (`~0.35 kg/plate`), and estimated CO₂e avoided (`~0.875 kg CO₂e/plate`).
+- **Notification Bell**: Account-scoped updates with desktop alert support, mark-all-read, and individual notification dismissal (`✕`).
+- **Contact Us Mailer**: Vercel serverless contact endpoint (`api/send-contact.js`) + FastAPI route (`/api/contact`) + Firestore backup.
+- **Bilingual Support**: Instant **English / हिंदी** toggle across the landing page, auth flow, dashboards, and maps.
 
 ---
 
-## 🛡️ Food Safety Rules (Conservative Windows)
+## 🛡️ Rule-Based Food Safety Windows
 
-Safety cutoff times are governed strictly by validated food-handling rules (never guessed):
+Pickup cutoff windows are **conservative application rule defaults** (not laboratory-certified shelf-life tests). Users and NGOs must always inspect food freshness, temperature, and packaging before distribution.
 
-| Food Category | Room Temperature | Hot Box / Insulated | Refrigerated / Chilled |
-| :--- | :---: | :---: | :---: |
-| **Cooked Food** | `2 hrs` | `4 hrs` | `12 hrs` |
-| **Packed Food** | `12 hrs` | `12 hrs` | `24 hrs` |
-| **Raw Food** | `8 hrs` | `8 hrs` | `24 hrs` |
+| Food Category | Room Temperature | Hot Box / Insulated | Refrigerated / Chilled | Basis / Reference |
+| :--- | :---: | :---: | :---: | :--- |
+| **Cooked Food** | `2 hrs` | `4 hrs` | `12 hrs` | Room-temp `2h` and hot-held `4h` windows follow [FSSAI](https://fssai.gov.in/) / [Eat Right India](https://eatrightindia.gov.in/) Temperature Danger Zone (`5°C–60°C`) & Surplus Food Distribution guidelines; `12h` chilled window is a conservative same-shift app cap. |
+| **Packed Food** | `12 hrs` | `12 hrs` | `24 hrs` | App-level heuristic window for sealed/packaged items (always verify printed expiry/use-by dates). |
+| **Raw Food** | `8 hrs` | `8 hrs` | `24 hrs` | App-level heuristic window for unprepared raw ingredients pending cold/dry storage inspection. |
 
 ---
 
@@ -86,9 +86,9 @@ Safety cutoff times are governed strictly by validated food-handling rules (neve
 | :--- | :--- |
 | **Frontend** | React 19, Vite 8, Custom CSS, Leaflet + OpenStreetMap + OSRM |
 | **Backend API** | Python 3.11, FastAPI, Uvicorn, Pydantic, HTTPX |
-| **Authentication** | Firebase Authentication (Email Verification + Role Enforcement) & Firestore Rules |
-| **Database** | Supabase PostgreSQL (via PostgREST service role) with local SQLite (`replate.db`) fallback |
-| **Email Delivery** | Vercel Serverless (`nodemailer` / Resend) + FastAPI SMTP mailer (`emailer.py`) |
+| **Authentication** | Firebase Authentication & Firestore Security Rules |
+| **Database** | Supabase PostgreSQL (PostgREST) with local SQLite (`replate.db`) fallback |
+| **Email Delivery** | Vercel Serverless (`nodemailer` / Resend) + FastAPI mailer (`emailer.py`) |
 | **Deployment** | Vercel (Frontend + `/api/send-contact`) & Render (FastAPI Backend) |
 
 ---
@@ -100,24 +100,24 @@ NourishNet/
 ├── api/
 │   └── send-contact.js           # Vercel serverless Contact Us mailer
 ├── backend/
-│   ├── main.py                   # FastAPI app, sync APIs, matching, routing, auth & contact routes
-│   ├── database.py               # Supabase + SQLite persistence, isolation, phone & OTP notifications
-│   ├── supabase_db.py            # Supabase REST helper (service_role)
-│   ├── supabase_schema.sql       # PostgreSQL tables & RLS lockdown policies
-│   ├── matching.py               # Urgency, dietary, capacity & distance NGO matching engine
-│   ├── route_optimizer.py        # Dual-phase pickup & delivery route batch optimizer
-│   ├── emailer.py                # Formatted OTP & email verification sender
+│   ├── main.py                   # FastAPI app, sync, matching, routing, auth & contact routes
+│   ├── database.py               # Supabase + SQLite persistence, phone lookup & notifications
+│   ├── supabase_db.py            # Supabase REST client
+│   ├── supabase_schema.sql       # PostgreSQL schema & RLS lockdown policies
+│   ├── matching.py               # Urgency, dietary, capacity & distance NGO matching
+│   ├── route_optimizer.py        # Dual-phase pickup & delivery route optimizer
+│   ├── emailer.py                # Branded OTP & verification email helper
 │   ├── requirements.txt          # Python backend dependencies
 │   └── .env.example              # Backend environment template
 ├── src/
 │   ├── components/
 │   │   ├── SiteIntro.jsx / .css  # 3D RE:PLATE Logo-Portal landing intro
 │   │   ├── Auth.jsx / .css       # Firebase Auth, verification handler & role welcome splash
-│   │   ├── DonorForm.jsx / .css  # Multi-item donation listing, NGO offers & safety timer
+│   │   ├── DonorForm.jsx / .css  # Multi-item donations, NGO offers & safety timer
 │   │   ├── NGO.jsx / .css        # Capacity bar, incoming ranking, requirements & Delivery OTP
 │   │   ├── Volunteer.jsx / .css  # Pickup queue, OTP + photo handover & Donor/NGO call links
 │   │   ├── RouteMap.jsx          # Interactive Leaflet + OSRM dual-phase route map
-│   │   ├── NotificationBell.jsx  # Persistent per-user notification drawer
+│   │   ├── NotificationBell.jsx  # Account-scoped notification drawer
 │   │   ├── ImpactDashboard.jsx   # Meals rescued & CO₂e impact metrics
 │   │   ├── ContactSection.jsx    # Bilingual Contact Us form
 │   │   ├── Profile.jsx           # Role-specific profile viewer & editor
@@ -136,7 +136,7 @@ NourishNet/
 
 ## 🚀 Local Setup Guide
 
-**Prerequisites:** Node.js `20+` (or `22+`) and Python `3.11+`
+**Prerequisites:** **Node.js 22.12+** and **Python 3.11+**
 
 ### 1. Clone the repository
 ```bash
@@ -144,18 +144,18 @@ git clone https://github.com/sonia776/NourishNet.git
 cd NourishNet
 ```
 
-### 2. Configure & start the FastAPI backend
+### 2. Start the FastAPI backend
 ```bash
 cd backend
 cp .env.example .env
 pip install -r requirements.txt
 uvicorn main:app --reload --port 8000
 ```
-- Without `SUPABASE_URL`, the backend automatically runs using local SQLite (`backend/replate.db`).
-- For **Supabase Postgres**, run [`backend/supabase_schema.sql`](backend/supabase_schema.sql) once in Supabase SQL Editor and add `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` to `backend/.env`.
+- Without external DB env vars, the backend automatically uses local SQLite (`backend/replate.db`).
+- For **Supabase PostgreSQL**, run [`backend/supabase_schema.sql`](backend/supabase_schema.sql) once in Supabase SQL Editor and add your private Supabase credentials in your local `.env` (never commit `.env` files).
 
-### 3. Configure & start the React frontend
-Open a new terminal in the project root:
+### 3. Start the React frontend
+Open a new terminal in the project root (using **Node.js 22.12+**):
 ```bash
 cp .env.example .env
 npm install
@@ -168,13 +168,21 @@ Open **[http://localhost:5173](http://localhost:5173)** in your browser.
 ## ☁️ Production Deployment
 
 1. **Backend (Render)**:
-   - Deploy `backend/` using [`render.yaml`](render.yaml) (`Start Command`: `uvicorn main:app --host 0.0.0.0 --port $PORT`).
-   - Add environment variables: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `ALLOWED_ORIGINS` (your Vercel URL), `ALLOWED_ORIGIN_REGEX`, `CONTACT_RECEIVER_EMAIL`, and email credentials.
+   - Deploy `backend/` via [`render.yaml`](render.yaml) (`Start Command`: `uvicorn main:app --host 0.0.0.0 --port $PORT`).
+   - Configure all server-side database, CORS (`ALLOWED_ORIGINS` / `ALLOWED_ORIGIN_REGEX`), and mail credentials directly in Render's **Environment Variables** dashboard (keep all private keys out of Git, README, client bundles, and screenshots).
 2. **Frontend (Vercel)**:
    - Deploy repository root on Vercel (`Framework`: Vite, `Build`: `npm run build`, `Output`: `dist`).
-   - Add `VITE_AI_API_URL` (Type: `Config`) pointing to your Render backend URL, then redeploy.
+   - Add `VITE_AI_API_URL` (Type: `Config`) pointing to your live Render URL, then redeploy.
 3. **Firebase Console**:
    - Add your live Vercel domain under **Authentication → Settings → Authorized domains** and publish [`firestore.rules`](firestore.rules).
+
+---
+
+## ⚠️ Security & Scope Notes
+
+- **Backend Token Verification**: Firebase Authentication and `firestore.rules` enforce verified login on the client/Firestore side, while FastAPI REST endpoints currently rely on client-passed account identifiers rather than server-verified Firebase ID tokens. Adding Firebase Admin JWT middleware on FastAPI routes is recommended before large-scale production use.
+- **Secret Hygiene**: Keep all backend database secrets, SMTP app passwords, and API keys strictly in `.env` / host dashboards (`backend/.env` is gitignored). Never share real keys in `README.md`, commits, or screenshots.
+- **Routing & Metrics**: Distances/ETAs use geocoded approximations + road winding heuristics, and CO₂e/weight figures are standard per-plate estimates.
 
 ---
 
