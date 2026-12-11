@@ -178,14 +178,6 @@ Open **[http://localhost:5173](http://localhost:5173)** in your browser.
 
 ---
 
-## ⚠️ Security & Scope Notes
-
-- **Backend Token Verification**: Firebase Authentication and `firestore.rules` enforce verified login on the client/Firestore side, while FastAPI REST endpoints currently rely on client-passed account identifiers rather than server-verified Firebase ID tokens. Adding Firebase Admin JWT middleware on FastAPI routes is recommended before large-scale production use.
-- **Secret Hygiene**: Keep all backend database secrets, SMTP app passwords, and API keys strictly in `.env` / host dashboards (`backend/.env` is gitignored). Never share real keys in `README.md`, commits, or screenshots.
-- **Routing & Metrics**: Distances/ETAs use geocoded approximations + road winding heuristics, and CO₂e/weight figures are standard per-plate estimates.
-
----
-
 <div align="center">
 
 **Share Food. Reduce Waste. Deliver Hope.** 🌿
